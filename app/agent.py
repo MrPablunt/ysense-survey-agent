@@ -4,7 +4,7 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from app.classifier import Classifier
 from app.config import PacingConfig
@@ -27,6 +27,9 @@ class SurveyResult:
     response_id: int | None = None
 
 
+EventHook = Callable[[str, dict[str, Any]], None]
+
+
 class SurveyAgent:
     """Drives a single ySense survey: observe -> classify -> route -> execute."""
 
@@ -43,6 +46,7 @@ class SurveyAgent:
         max_pages: int = 40,
         max_repeat: int = 2,
         payout: float = 0.0,
+        on_event: EventHook | None = None,
     ) -> None:
         self.persona = persona
         self.store = store
@@ -54,6 +58,15 @@ class SurveyAgent:
         self.max_pages = max_pages
         self.max_repeat = max_repeat
         self.payout = payout
+        self.on_event = on_event
+
+    def _emit(self, kind: str, **payload: Any) -> None:
+        if self.on_event is None:
+            return
+        try:
+            self.on_event(kind, payload)
+        except Exception:
+            pass
 
     async def run(self, page: Any, url: str, survey_name: str = "") -> SurveyResult:
         started = time.monotonic()
@@ -72,7 +85,16 @@ class SurveyAgent:
             for _ in range(self.max_pages):
                 snapshot = await self.observer.snapshot(page)
                 result.pages_visited += 1
+                self._emit(
+                    "page",
+                    index=result.pages_visited,
+                    url=snapshot.url,
+                    title=snapshot.title,
+                    frames=len(snapshot.frames),
+                    controls=len(snapshot.control_names()),
+                )
                 state = self.classifier.classify(snapshot)
+                self._emit("state", state=state.value)
 
                 if state is not TerminalState.IN_PROGRESS:
                     result.status = state
@@ -89,6 +111,7 @@ class SurveyAgent:
 
                 questions = self.normalizer.to_questions(snapshot)
                 pending = [q for q in questions if q.id not in answered_ids]
+                self._emit("questions", total=len(questions), pending=len(pending))
                 if not pending:
                     result.status = TerminalState.ERROR
                     result.captures.extend(
@@ -100,6 +123,14 @@ class SurveyAgent:
                     answer = await self.router.route(question)
                     result.answers.append(answer)
                     self.store.record_answer(response_id, answer)
+                    self._emit(
+                        "answer",
+                        question_id=question.id,
+                        prompt=question.prompt,
+                        lane=answer.lane.value,
+                        value=answer.value,
+                        note=answer.note,
+                    )
                     if answer.lane is Lane.NONE or answer.value is None:
                         continue
                     try:
@@ -111,6 +142,7 @@ class SurveyAgent:
                     answered_ids.add(question.id)
 
                 submitted = await self.executor.submit(page)
+                self._emit("submit", ok=submitted)
                 if not submitted:
                     result.status = TerminalState.ERROR
                     result.captures.extend(
@@ -140,6 +172,14 @@ class SurveyAgent:
         )
         if result.status is TerminalState.COMPLETE:
             self.store.record_earning(self.payout, survey_id, response_id)
+        self._emit(
+            "finished",
+            status=result.status.value,
+            pages=result.pages_visited,
+            answers=len(result.answers),
+            duration_ms=duration_ms,
+            captures=len(result.captures),
+        )
         return result
 
     async def _capture(self, page: Any, response_id: int, reason: str) -> list[str]:

@@ -1,32 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from app.normalizer import Normalizer
-from app.observer import FrameSnapshot, PageSnapshot
-
-FIXTURES = Path(__file__).parent / "fixtures" / "site"
-
-
-def load_snapshot(name: str, url: str | None = None) -> PageSnapshot:
-    html = (FIXTURES / name).read_text(encoding="utf-8")
-    frame = FrameSnapshot(
-        frame_id="f0",
-        url=url or f"https://survey.example.com/{name}",
-        name="",
-        html=html,
-        text="",
-    )
-    from app.observer import html_to_text
-
-    frame = FrameSnapshot(
-        frame_id=frame.frame_id,
-        url=frame.url,
-        name=frame.name,
-        html=frame.html,
-        text=html_to_text(frame.html),
-    )
-    return PageSnapshot(url=frame.url, title=name, frames=(frame,))
+from tests.harness import load_snapshot
 
 
 def test_single_choice_group_is_normalized() -> None:

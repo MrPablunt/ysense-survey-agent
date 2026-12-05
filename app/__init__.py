@@ -16,6 +16,7 @@ __all__ = [
     "cli",
     "config",
     "executor",
+    "gui",
     "languages",
     "llm",
     "models",

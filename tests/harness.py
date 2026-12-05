@@ -10,7 +10,7 @@ from pathlib import Path
 from app.normalizer import Normalizer
 from app.observer import FrameSnapshot, PageSnapshot, html_to_text
 
-SITE_DIR = Path(__file__).parent / "fixtures" / "site"
+SITE_DIR = Path(__file__).resolve().parent.parent / "demo" / "site"
 
 
 def load_snapshot(name: str, url: str | None = None) -> PageSnapshot:
