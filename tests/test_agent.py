@@ -230,3 +230,36 @@ async def test_agent_answers_iframe_questions(site, store: Store, persona: Perso
     values = {json.loads(row["value"]) for row in rows if row["value"] is not None}
     assert "25-34" in values
     assert "Female" in values
+
+
+@pytest.mark.anyio
+async def test_agent_handles_a_spa_with_one_question_per_page(
+    site, store: Store, persona: Persona, tmp_path: Path
+) -> None:
+    """Real survey platforms render asynchronously and advance with a Continue button."""
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.executor import Executor
+    from app.observer import Observer
+
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=tmp_path / "fails"),
+        router=Router(persona, llm=StubLLM()),
+        executor=Executor(PacingConfig.fast()),
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        result = await agent.run(page, site.url("spa_survey.html"), "SPA")
+        await browser.close()
+
+    assert result.status is TerminalState.COMPLETE
+    assert result.pages_visited >= 3
+
+    rows = store.conn.execute("SELECT question_id, lane FROM answer").fetchall()
+    assert len(rows) == 3
+    assert {row["lane"] for row in rows} == {Lane.RULES.value, Lane.PROFILE.value, Lane.LLM.value}

@@ -10,6 +10,7 @@ import json
 import queue
 import sys
 import threading
+import time
 import tkinter as tk
 from dataclasses import asdict
 from pathlib import Path
@@ -63,6 +64,23 @@ STATE_LABELS = {
     "in_progress": "En progreso",
 }
 
+# Tkinter finalizes variables in __del__, and a finalization triggered by the
+# garbage collector on another thread makes the interpreter raise. Keeping the
+# variables alive until the window closes avoids that entirely.
+_TK_VARIABLES: list[tk.Variable] = []
+
+
+def _string_var(*args: object, **kwargs: object) -> tk.StringVar:
+    var = tk.StringVar(*args, **kwargs)  # type: ignore[arg-type]
+    _TK_VARIABLES.append(var)
+    return var
+
+
+def _bool_var(*args: object, **kwargs: object) -> tk.BooleanVar:
+    var = tk.BooleanVar(*args, **kwargs)  # type: ignore[arg-type]
+    _TK_VARIABLES.append(var)
+    return var
+
 
 class SurveyApp:
     def __init__(self, root: tk.Tk) -> None:
@@ -80,6 +98,7 @@ class SurveyApp:
         self._build_styles()
         self._build_widgets()
         self._load_persona()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # ----------------------------------------------------------------- styles
 
@@ -118,7 +137,7 @@ class SurveyApp:
 
         footer = ttk.Frame(self.root, padding=(16, 4, 16, 12))
         footer.pack(fill="x")
-        self.status_var = tk.StringVar(value="Listo")
+        self.status_var = _string_var(value="Listo")
         ttk.Label(footer, textvariable=self.status_var, style="Sub.TLabel").pack(side="left")
         self.progress = ttk.Progressbar(footer, mode="indeterminate", length=160)
         self.progress.pack(side="right")
@@ -131,7 +150,7 @@ class SurveyApp:
         survey_tab = ttk.Frame(notebook, padding=12)
         notebook.add(survey_tab, text="1 · Encuesta")
         ttk.Label(survey_tab, text="URL de la encuesta", style="H2.TLabel").pack(anchor="w")
-        self.url_var = tk.StringVar()
+        self.url_var = _string_var()
         ttk.Entry(survey_tab, textvariable=self.url_var).pack(fill="x", pady=(4, 2))
         ttk.Label(
             survey_tab,
@@ -141,14 +160,14 @@ class SurveyApp:
         ).pack(anchor="w", pady=(0, 10))
 
         ttk.Label(survey_tab, text="Nombre interno", style="H2.TLabel").pack(anchor="w")
-        self.survey_name_var = tk.StringVar(value="Encuesta")
+        self.survey_name_var = _string_var(value="Encuesta")
         ttk.Entry(survey_tab, textvariable=self.survey_name_var).pack(fill="x", pady=(4, 2))
 
         ttk.Label(survey_tab, text="Pago por encuesta completada (USD)", style="H2.TLabel").pack(anchor="w", pady=(12, 0))
-        self.payout_var = tk.StringVar(value="0.00")
+        self.payout_var = _string_var(value="0.00")
         ttk.Entry(survey_tab, textvariable=self.payout_var).pack(fill="x", pady=(4, 2))
 
-        self.headless_var = tk.BooleanVar(value=False)
+        self.headless_var = _bool_var(value=False)
         ttk.Checkbutton(
             survey_tab,
             text="Sin ventana (headless) — no recomendado, algunas plataformas lo detectan",
@@ -168,16 +187,16 @@ class SurveyApp:
         self.persona_vars: dict[str, tk.StringVar] = {}
         for key, label in PERSONA_FIELDS:
             ttk.Label(persona_tab, text=label).pack(anchor="w")
-            var = tk.StringVar()
+            var = _string_var()
             self.persona_vars[key] = var
             ttk.Entry(persona_tab, textvariable=var).pack(fill="x", pady=(1, 6))
 
         ttk.Label(persona_tab, text="Idiomas (separados por coma)").pack(anchor="w")
-        self.languages_var = tk.StringVar()
+        self.languages_var = _string_var()
         ttk.Entry(persona_tab, textvariable=self.languages_var).pack(fill="x", pady=(1, 6))
 
         ttk.Label(persona_tab, text="Intereses (separados por coma)").pack(anchor="w")
-        self.interests_var = tk.StringVar()
+        self.interests_var = _string_var()
         ttk.Entry(persona_tab, textvariable=self.interests_var).pack(fill="x", pady=(1, 6))
 
         buttons = ttk.Frame(persona_tab)
@@ -196,19 +215,19 @@ class SurveyApp:
         ).pack(anchor="w", pady=(0, 8))
 
         ttk.Label(model_tab, text="Base URL (compatible con OpenAI)").pack(anchor="w")
-        self.llm_base_var = tk.StringVar(value="http://localhost:11434/v1")
+        self.llm_base_var = _string_var(value="http://localhost:11434/v1")
         ttk.Entry(model_tab, textvariable=self.llm_base_var).pack(fill="x", pady=(2, 8))
 
         ttk.Label(model_tab, text="Modelo").pack(anchor="w")
-        self.llm_model_var = tk.StringVar(value="qwen2.5:7b")
+        self.llm_model_var = _string_var(value="qwen2.5:7b")
         ttk.Entry(model_tab, textvariable=self.llm_model_var).pack(fill="x", pady=(2, 8))
 
         ttk.Label(model_tab, text="API key (opcional)").pack(anchor="w")
-        self.llm_key_var = tk.StringVar()
+        self.llm_key_var = _string_var()
         ttk.Entry(model_tab, textvariable=self.llm_key_var, show="•").pack(fill="x", pady=(2, 8))
 
         ttk.Label(model_tab, text="Velocidad de tecleo (ms por letra)").pack(anchor="w")
-        self.typing_var = tk.StringVar(value="90")
+        self.typing_var = _string_var(value="90")
         ttk.Entry(model_tab, textvariable=self.typing_var).pack(fill="x", pady=(2, 12))
 
     def _build_output(self, parent: ttk.Frame) -> None:
@@ -415,7 +434,9 @@ class SurveyApp:
         self.events.put(("event", (kind, payload)))
 
     def _handle_event(self, kind: str, payload: dict) -> None:
-        if kind == "page":
+        if kind == "log":
+            self._log(str(payload.get("text", "")), str(payload.get("lane", "muted")))
+        elif kind == "page":
             self._log(
                 f"Página {payload['index']}: {payload['title'] or payload['url']} "
                 f"({payload['frames']} frame(s), {payload['controls']} control(es))",
@@ -436,7 +457,12 @@ class SurveyApp:
                 self._log(f"      nota: {note}", "muted")
             self._add_answer_row(payload["prompt"], value, payload["lane"])
         elif kind == "submit":
-            self._log("Enviando formulario…" if payload["ok"] else "No se encontró botón de envío", "muted")
+            if payload["ok"]:
+                self._log("Enviando formulario…", "muted")
+            else:
+                self._log("No se encontró botón de envío", "none")
+                for reason in payload.get("errors") or []:
+                    self._log(f"    {reason}", "none")
         elif kind == "finished":
             self._log(
                 f"Terminó: {STATE_LABELS.get(payload['status'], payload['status'])} "
@@ -491,13 +517,64 @@ class SurveyApp:
         self.run_button.configure(state="normal")
         self.stop_button.configure(state="disabled")
 
+    def _release_tk_variables(self) -> None:
+        """Unset the Tk variables while the interpreter is still alive.
+
+        Tkinter finalizes them in __del__; if that happens after the window is
+        closed, or from the worker thread, the interpreter turns it into an
+        exception it swallows.
+        """
+        variables = [
+            *self.persona_vars.values(),
+            self.url_var,
+            self.survey_name_var,
+            self.payout_var,
+            self.headless_var,
+            self.languages_var,
+            self.interests_var,
+            self.llm_base_var,
+            self.llm_model_var,
+            self.llm_key_var,
+            self.typing_var,
+            self.status_var,
+        ]
+        for var in variables:
+            try:
+                var.__del__()
+            except Exception:
+                pass
+
+    def _on_close(self) -> None:
+        self._stop()
+        thread = self.thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=15)
+        self._release_tk_variables()
+        self.root.destroy()
+
     def _log(self, text: str, tag: str = "") -> None:
         self.log.insert("end", text + "\n", tag or ())
         self.log.see("end")
 
 
+def _open_root() -> tk.Tk:
+    """Open the main window, retrying if the Tk library cannot be read.
+
+    Creating the interpreter re-reads tk.tcl and its dependencies from disk;
+    on Windows that read occasionally fails and the window would never open.
+    """
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            return tk.Tk()
+        except tk.TclError as exc:
+            last = exc
+            time.sleep(0.7)
+    raise last  # type: ignore[misc]
+
+
 def main() -> None:
-    root = tk.Tk()
+    root = _open_root()
     SurveyApp(root)
     root.mainloop()
 

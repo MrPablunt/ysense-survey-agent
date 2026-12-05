@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import threading
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -11,6 +13,55 @@ from app.normalizer import Normalizer
 from app.observer import FrameSnapshot, PageSnapshot, html_to_text
 
 SITE_DIR = Path(__file__).resolve().parent.parent / "demo" / "site"
+
+_TK_ROOT = None
+
+
+def _create_root():
+    """One Tk interpreter for the whole session, with retries.
+
+    Creating a Tcl interpreter re-reads the Tk library from disk, and on
+    Windows that read sometimes fails transiently.
+    """
+    import tkinter as tk
+
+    last: Exception | None = None
+    for _ in range(3):
+        try:
+            root = tk.Tk()
+            root.withdraw()
+            return root
+        except tk.TclError as exc:
+            last = exc
+            time.sleep(0.5)
+    raise last  # type: ignore[misc]
+
+
+def _shared_root():
+    global _TK_ROOT
+    if _TK_ROOT is None:
+        _TK_ROOT = _create_root()
+    return _TK_ROOT
+
+
+@contextlib.contextmanager
+def gui_app(tmp_path, monkeypatch):
+    """Tk app ready for tests, torn down without leaking Tk objects."""
+    from app.gui import SurveyApp
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = _shared_root()
+    app = SurveyApp(root)
+    try:
+        yield app
+    finally:
+        thread = app.thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=30)
+        app._release_tk_variables()
+        root.protocol("WM_DELETE_WINDOW", lambda: None)
+        for child in list(root.winfo_children()):
+            child.destroy()
 
 
 def load_snapshot(name: str, url: str | None = None) -> PageSnapshot:

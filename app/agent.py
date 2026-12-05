@@ -80,10 +80,9 @@ class SurveyAgent:
 
         try:
             await page.goto(url, wait_until="domcontentloaded")
-            await page.wait_for_timeout(800)
 
             for _ in range(self.max_pages):
-                snapshot = await self.observer.snapshot(page)
+                snapshot = await self._wait_ready(page)
                 result.pages_visited += 1
                 self._emit(
                     "page",
@@ -142,9 +141,12 @@ class SurveyAgent:
                     answered_ids.add(question.id)
 
                 submitted = await self.executor.submit(page)
-                self._emit("submit", ok=submitted)
+                self._emit("submit", ok=submitted, errors=list(self.executor.submit_errors))
                 if not submitted:
                     result.status = TerminalState.ERROR
+                    detail = await self._page_text(page)
+                    if detail:
+                        self._emit("log", text=f"La página dice: {detail}", lane="none")
                     result.captures.extend(
                         await self._capture(page, response_id, "submit_failed")
                     )
@@ -181,6 +183,46 @@ class SurveyAgent:
             captures=len(result.captures),
         )
         return result
+
+    async def _wait_ready(self, page: Any, timeout_s: float = 25.0, grace_s: float = 3.0) -> Any:
+        """Wait until the page really shows answerable controls.
+
+        Survey platforms render their questions asynchronously, so a blank page
+        right after the navigation is normal, not an error.
+        """
+        deadline = time.monotonic() + timeout_s
+        text_seen_at: float | None = None
+        snapshot = await self.observer.snapshot(page)
+        while True:
+            if snapshot.has_controls():
+                return snapshot
+            state = self.classifier.classify(snapshot)
+            if state in (
+                TerminalState.COMPLETE,
+                TerminalState.SCREEN_OUT,
+                TerminalState.QUOTA_FULL,
+                TerminalState.LOOP_DETECTED,
+            ):
+                return snapshot
+            now = time.monotonic()
+            if snapshot.text.strip():
+                if text_seen_at is None:
+                    text_seen_at = now
+                elif now - text_seen_at >= grace_s:
+                    return snapshot
+            else:
+                text_seen_at = None
+            if now >= deadline:
+                return snapshot
+            await page.wait_for_timeout(500)
+            snapshot = await self.observer.snapshot(page)
+
+    async def _page_text(self, page: Any, limit: int = 240) -> str:
+        try:
+            text = await page.inner_text("body")
+        except Exception:
+            return ""
+        return " ".join(text.split())[:limit]
 
     async def _capture(self, page: Any, response_id: int, reason: str) -> list[str]:
         paths = await self.observer.capture_failure(page, reason)

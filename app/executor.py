@@ -8,6 +8,20 @@ from app.config import PacingConfig
 from app.models import Answer, Question, QuestionKind
 
 
+SUBMIT_LABELS = (
+    "Continue",
+    "Siguiente",
+    "Continuar",
+    "Next",
+    "Enviar",
+    "Submit",
+    "Finalizar",
+    "Done",
+    "Guardar",
+    "Save",
+)
+
+
 class Executor:
     """Performs answer actions on the page with gaussian pacing."""
 
@@ -15,6 +29,7 @@ class Executor:
         self.pacing = pacing or PacingConfig()
         self.rng = rng or random.Random()
         self.actions: list[str] = []
+        self.submit_errors: list[str] = []
 
     # -------------------------------------------------------------- pacing
 
@@ -132,16 +147,14 @@ class Executor:
 
     async def submit(self, page: Any, selector: str | None = None) -> bool:
         await self.pace_submit()
-        candidates = [selector] if selector else [
-            "button[type=submit]",
-            "input[type=submit]",
-            "button:has-text('Continue')",
-            "button:has-text('Siguiente')",
-            "button:has-text('Next')",
-            "button:has-text('Enviar')",
-            "a:has-text('Continue')",
-            "a:has-text('Siguiente')",
-        ]
+        if selector:
+            candidates = [selector]
+        else:
+            candidates = ["button[type=submit]", "input[type=submit]"]
+            for label in SUBMIT_LABELS:
+                candidates.append(f"button:has-text('{label}')")
+                candidates.append(f"[role=button]:has-text('{label}')")
+                candidates.append(f"a:has-text('{label}')")
         for candidate in candidates:
             if not candidate:
                 continue
@@ -152,6 +165,7 @@ class Executor:
                 await locator.click(timeout=5000)
                 self.actions.append(f"submit:{candidate}")
                 return True
-            except Exception:
+            except Exception as exc:
+                self.submit_errors.append(f"{candidate}: {type(exc).__name__}: {exc}")
                 continue
         return False

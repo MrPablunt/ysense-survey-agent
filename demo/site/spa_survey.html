@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Customer feedback</title>
+</head>
+<body>
+  <!--
+    Imitates the survey platforms behind ySense (CPX, Dynata, YourSurvey):
+    the questions are rendered by JS after the page loads, there is one question
+    per page, and the "Continue" button advances instead of submitting.
+  -->
+  <div id="app"></div>
+
+  <script>
+    const QUESTIONS = [
+      {
+        id: "rating",
+        label: "How satisfied are you with our service?",
+        type: "radio",
+        name: "rating",
+        options: ["Very unsatisfied", "Unsatisfied", "Neutral", "Satisfied", "Very satisfied"]
+      },
+      {
+        id: "country",
+        label: "Which country do you live in?",
+        type: "select",
+        name: "country",
+        options: ["Select one", "Mexico", "Colombia", "Spain"]
+      },
+      {
+        id: "comments",
+        label: "What could we improve?",
+        type: "text",
+        name: "comments"
+      }
+    ];
+
+    let index = 0;
+
+    function render() {
+      const app = document.getElementById("app");
+      if (index >= QUESTIONS.length) {
+        app.innerHTML = "<h1>Thank you for your participation</h1>";
+        return;
+      }
+      const q = QUESTIONS[index];
+      let html = "<h2>" + q.label + "</h2>";
+      if (q.type === "radio") {
+        html += "<div class='question radio'>";
+        q.options.forEach(function (opt, i) {
+          html += "<label><input type='radio' name='" + q.name + "' id='opt" + i +
+                  "' value='" + opt + "'> " + opt + "</label>";
+        });
+        html += "</div>";
+      } else if (q.type === "select") {
+        html += "<select name='" + q.name + "' id='field-" + q.name + "'>";
+        q.options.forEach(function (opt) {
+          html += "<option value='" + opt + "'>" + opt + "</option>";
+        });
+        html += "</select>";
+      } else {
+        html += "<textarea name='" + q.name + "' id='field-" + q.name + "' rows='3'></textarea>";
+      }
+      const last = index === QUESTIONS.length - 1;
+      html += "<button type='button' id='next'>" + (last ? "Submit" : "Continue") + "</button>";
+      app.innerHTML = html;
+      document.getElementById("next").addEventListener("click", function () {
+        index += 1;
+        render();
+      });
+    }
+
+    // las preguntas aparecen despues de cargar, como en las plataformas reales
+    setTimeout(render, 1200);
+  </script>
+</body>
+</html>

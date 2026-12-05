@@ -23,6 +23,15 @@ def html_to_text(html: str) -> str:
     return _WS_RE.sub(" ", html_lib.unescape(stripped)).strip()
 
 
+def visible_html(html: str) -> str:
+    """HTML without script/style blocks.
+
+    A survey bundle routinely contains markup strings inside its JavaScript, so
+    searching the raw source reports controls that do not exist yet.
+    """
+    return _SCRIPT_RE.sub(" ", html or "")
+
+
 def normalize_signature_text(text: str) -> str:
     """Normalize text for hashing: collapse whitespace and mask volatile numbers."""
     return _WS_RE.sub(" ", _DIGITS_RE.sub("#", (text or "").lower())).strip()
@@ -37,7 +46,7 @@ class FrameSnapshot:
     text: str
 
     def has_controls(self) -> bool:
-        return bool(_CONTROL_RE.search(self.html))
+        return bool(_CONTROL_RE.search(visible_html(self.html)))
 
 
 @dataclass(frozen=True)
@@ -60,7 +69,7 @@ class PageSnapshot:
     def control_names(self) -> tuple[str, ...]:
         names: list[str] = []
         for frame in self.frames:
-            names.extend(_NAME_RE.findall(frame.html))
+            names.extend(_NAME_RE.findall(visible_html(frame.html)))
         return tuple(sorted(set(names)))
 
     def page_hash(self) -> str:
@@ -68,8 +77,9 @@ class PageSnapshot:
         parts: list[str] = []
         for frame in self.frames:
             path = frame.url.split("?")[0].split("#")[0]
-            controls = "|".join(sorted(set(_NAME_RE.findall(frame.html))))
-            ids = "|".join(sorted(set(_ID_RE.findall(frame.html))))
+            markup = visible_html(frame.html)
+            controls = "|".join(sorted(set(_NAME_RE.findall(markup))))
+            ids = "|".join(sorted(set(_ID_RE.findall(markup))))
             parts.append(f"{path}||{controls}||{ids}||{normalize_signature_text(frame.text)}")
         digest = hashlib.sha256("\n@@\n".join(parts).encode("utf-8")).hexdigest()
         return digest
