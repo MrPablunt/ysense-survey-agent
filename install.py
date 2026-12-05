@@ -37,6 +37,26 @@ def os_name() -> str:
     return os.name
 
 
+def chrome_installed() -> bool:
+    """True when a real Chrome is available, so Chromium does not need downloading."""
+    import os
+    import shutil
+
+    if shutil.which("google-chrome") or shutil.which("chrome") or shutil.which("google-chrome-stable"):
+        return True
+    if os.name != "nt":
+        return False
+    local = os.environ.get("LOCALAPPDATA", "")
+    program_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+    program_files_x86 = os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")
+    candidates = [
+        Path(local) / "Google/Chrome/Application/chrome.exe",
+        Path(program_files) / "Google/Chrome/Application/chrome.exe",
+        Path(program_files_x86) / "Google/Chrome/Application/chrome.exe",
+    ]
+    return any(path.exists() for path in candidates)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Instala todo lo necesario")
     parser.add_argument("--skip-browser", action="store_true")
@@ -68,12 +88,15 @@ def main() -> int:
         return 1
 
     if not args.skip_browser:
-        code = run(
-            [str(python), "-m", "playwright", "install", "chromium"],
-            "Descargando el navegador Chromium",
-        )
-        if code != 0:
-            print("\n[AVISO] No se pudo descargar Chromium. Si tienes Chrome instalado, el agente lo usara igual.")
+        if chrome_installed():
+            print("\nChrome ya esta instalado: se usara ese (no hace falta descargar Chromium).")
+        else:
+            code = run(
+                [str(python), "-m", "playwright", "install", "chromium"],
+                "Descargando el navegador Chromium",
+            )
+            if code != 0:
+                print("\n[AVISO] No se pudo descargar Chromium. Si tienes Chrome instalado, el agente lo usara igual.")
 
     print("\n" + "=" * 58)
     print("  Instalacion completa")
