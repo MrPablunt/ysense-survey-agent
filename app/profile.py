@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import difflib
+import re
+import unicodedata
+
+from app.persona import Persona
+
+# (regex sobre el prompt, atributo de la persona)
+ATTRIBUTE_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"c[oó]digo\s+postal|\bzip\b|postal\s+code", "zip_code"),
+    (r"estado\s+civil|marital", "marital_status"),
+    (r"hijos?|children|\bkids?\b", "children"),
+    (r"tama[nñ]o\s+(?:del\s+)?hogar|household\s+size|personas\s+en\s+el\s+hogar", "household_size"),
+    (r"n[iú]mero\s+de\s+personas", "household_size"),
+    (r"a[nñ]os\s+(?:de\s+)?estudio|years\s+(?:of\s+)?stud", "years_studying"),
+    (r"\bedad\b|\bage\b|years\s+old|how\s+old\s+are\s+you|cu[aá]ntos\s+a[nñ]os", "age"),
+    (r"\bsexo\b|\bsex\b|\bg[eé]nero\b|gender", "gender"),
+    (r"ingreso|income|salario|salary", "income"),
+    (r"educaci[oó]n|estudios|education|degree", "education"),
+    (r"\braza\b|origen\s+étnico|ethnic|race", "race_ethnicity"),
+    (r"religi[oó]n|religion", "religion"),
+    (r"\bciudad\b|\bcity\b", "city"),
+    (r"\bestado\b(?!.*civil)|\bstate\b", "state"),
+    (r"pa[ií]s|\bcountry\b", "country"),
+)
+
+GENDER_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "mujer": ("mujer", "femenino", "femenina", "female", "woman", "women"),
+    "hombre": ("hombre", "masculino", "masculina", "male", "man", "men"),
+    "otro": ("otro", "otra", "other", "otro género"),
+}
+
+EDUCATION_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "primaria": ("primaria", "primario", "primary", "elementary", "secundaria baja"),
+    "secundaria": ("secundaria", "secondary", "high school", "preparatoria", "bachiller"),
+    "preparatoria": ("preparatoria", "bachiller", "high school"),
+    "universitaria": (
+        "universidad",
+        "universitario",
+        "universitaria",
+        "university",
+        "college",
+        "licenciatura",
+        "ingenier",
+        "superior",
+        "postgrado",
+        "postgraduate",
+        "maestr",
+    ),
+    "posgrado": ("postgrado", "postgraduate", "maestr", "doctorado", "phd"),
+}
+
+INCOME_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "bajo": ("bajo", "low", "menos de", "menor a", "inferior", "1,000", "2,000", "3,000", "sin ingreso"),
+    "medio": ("medio", "middle", "medium", "4,000", "6,000", "8,000", "10,000", "promedio"),
+    "alto": ("alto", "high", "más de", "mayor a", "superior a", "12,000", "15,000", "20,000", "30,000"),
+}
+
+RANGE_RE = re.compile(r"(\d[\d,.]*)\s*(?:-|–|a|to)\s*(\d[\d,.]*)")
+PLUS_RE = re.compile(r"(\d[\d,.]*)\s*\+")
+
+
+def strip_accents(text: str) -> str:
+    normalized = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in normalized if not unicodedata.combining(ch))
+
+
+def normalize(text: str) -> str:
+    return re.sub(r"\s+", " ", strip_accents(text or "").lower()).strip()
+
+
+def _numbers(text: str) -> list[float]:
+    values = []
+    for chunk in re.split(r"[^\d.,]+", text or ""):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        try:
+            values.append(float(chunk.replace(",", "")))
+        except ValueError:
+            continue
+    return values
+
+
+def parse_bucket(label: str) -> tuple[float, float] | None:
+    """Extract an inclusive numeric range from an option label like '25-34' or '65+'."""
+    match = RANGE_RE.search(label or "")
+    if match:
+        low = float(match.group(1).replace(",", ""))
+        high = float(match.group(2).replace(",", ""))
+        return (min(low, high), max(low, high))
+    match = PLUS_RE.search(label or "")
+    if match:
+        low = float(match.group(1).replace(",", ""))
+        return (low, low * 10)
+    values = _numbers(label)
+    if len(values) == 1:
+        return (values[0], values[0])
+    return None
+
+
+DEMOGRAPHIC_ATTRIBUTES = frozenset(
+    {
+        "age",
+        "gender",
+        "sex",
+        "zip_code",
+        "city",
+        "state",
+        "country",
+        "education",
+        "income",
+        "household_size",
+        "children",
+        "marital_status",
+        "years_studying",
+        "race_ethnicity",
+        "religion",
+    }
+)
+
+
+def _contains_word(text: str, needles: tuple[str, ...]) -> bool:
+    """Word-boundary match so 'male' does not match 'female'."""
+    for needle in needles:
+        pattern = rf"(?:^|\s|\b){re.escape(normalize(needle))}(?:$|\s|\b)"
+        if re.search(pattern, text, re.I):
+            return True
+    return False
+
+
+def detect_attribute(question_prompt: str, name: str) -> str | None:
+    haystack = normalize(f"{question_prompt} {name}")
+    for pattern, attribute in ATTRIBUTE_PATTERNS:
+        if re.search(pattern, haystack, re.I):
+            return attribute
+    return None
+
+
+class ProfileMapper:
+    """Maps a persona attribute onto one of the option labels offered by a question."""
+
+    def __init__(self, persona: Persona) -> None:
+        self.persona = persona
+
+    def value_for(self, attribute: str) -> object:
+        if attribute == "income":
+            return self.persona.income_range
+        if attribute == "education":
+            return self.persona.education
+        if attribute == "gender":
+            return self.persona.gender
+        return getattr(self.persona, attribute, None)
+
+    def resolve(self, attribute: str, options: tuple[str, ...]) -> str | None:
+        if not options:
+            return None
+        value = self.value_for(attribute)
+        if value is None:
+            return None
+
+        if attribute == "age" and isinstance(value, (int, float)):
+            return self._resolve_age(float(value), options)
+        if attribute in {"children", "household_size", "years_studying"} and isinstance(value, (int, float)):
+            numeric = self._resolve_numeric(float(value), options)
+            if numeric:
+                return numeric
+        if attribute == "zip_code":
+            match = self._resolve_text(str(value), options)
+            if match:
+                return match
+            return None
+
+        synonyms = self._synonyms_for(attribute, str(value))
+        if synonyms:
+            for option in options:
+                if _contains_word(normalize(option), synonyms):
+                    return option
+        match = self._resolve_text(str(value), options)
+        if match:
+            return match
+        return self._closest_option(str(value), options)
+
+    def _closest_option(self, value: str, options: tuple[str, ...]) -> str | None:
+        normalized_value = normalize(value)
+        candidates = [option for option in options if normalize(option)]
+        if not candidates:
+            return None
+        matches = difflib.get_close_matches(
+            normalized_value, [normalize(option) for option in candidates], n=1, cutoff=0.6
+        )
+        if not matches:
+            return None
+        return candidates[[normalize(option) for option in candidates].index(matches[0])]
+
+    def _synonyms_for(self, attribute: str, value: str) -> tuple[str, ...]:
+        normalized_value = normalize(value)
+        if attribute == "gender":
+            for key, words in GENDER_SYNONYMS.items():
+                if normalize(key) == normalized_value:
+                    return words
+            return (value,)
+        if attribute == "education":
+            for key, words in EDUCATION_SYNONYMS.items():
+                if normalize(key) == normalized_value:
+                    return words
+            return (value,)
+        if attribute == "income":
+            for key, words in INCOME_SYNONYMS.items():
+                if normalize(key) == normalized_value:
+                    return words
+            return (value,)
+        return (value,)
+
+    def _resolve_age(self, age: float, options: tuple[str, ...]) -> str | None:
+        for option in options:
+            bucket = parse_bucket(option)
+            if bucket and bucket[0] <= age <= bucket[1]:
+                return option
+        numeric = self._resolve_numeric(age, options)
+        return numeric
+
+    def _resolve_numeric(self, value: float, options: tuple[str, ...]) -> str | None:
+        exact = None
+        fallback = None
+        for option in options:
+            bucket = parse_bucket(option)
+            if not bucket:
+                continue
+            if bucket[0] == bucket[1] and abs(bucket[0] - value) < 0.001:
+                exact = option
+            if bucket[0] <= value <= bucket[1]:
+                return option
+            if fallback is None:
+                fallback = option
+        return exact or fallback
+
+    def _resolve_text(self, value: str, options: tuple[str, ...]) -> str | None:
+        normalized_value = normalize(value)
+        if not normalized_value:
+            return None
+        for option in options:
+            if normalize(option) == normalized_value:
+                return option
+        for option in options:
+            if normalized_value in normalize(option):
+                return option
+        return None

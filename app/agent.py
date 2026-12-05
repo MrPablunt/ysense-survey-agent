@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from app.classifier import Classifier
+from app.config import PacingConfig
+from app.executor import Executor
+from app.models import Answer, Lane, Question, TerminalState
+from app.normalizer import Normalizer
+from app.observer import Observer
+from app.persona import Persona
+from app.router import Router
+from app.store import Store
+
+
+@dataclass
+class SurveyResult:
+    status: TerminalState
+    answers: list[Answer] = field(default_factory=list)
+    pages_visited: int = 0
+    captures: list[str] = field(default_factory=list)
+    duration_ms: int = 0
+    response_id: int | None = None
+
+
+class SurveyAgent:
+    """Drives a single ySense survey: observe -> classify -> route -> execute."""
+
+    def __init__(
+        self,
+        persona: Persona,
+        store: Store,
+        observer: Observer | None = None,
+        normalizer: Normalizer | None = None,
+        router: Router | None = None,
+        executor: Executor | None = None,
+        classifier: Classifier | None = None,
+        pacing: PacingConfig | None = None,
+        max_pages: int = 40,
+        max_repeat: int = 2,
+        payout: float = 0.0,
+    ) -> None:
+        self.persona = persona
+        self.store = store
+        self.observer = observer or Observer()
+        self.normalizer = normalizer or Normalizer()
+        self.router = router or Router(persona)
+        self.executor = executor or Executor(pacing)
+        self.classifier = classifier or Classifier()
+        self.max_pages = max_pages
+        self.max_repeat = max_repeat
+        self.payout = payout
+
+    async def run(self, page: Any, url: str, survey_name: str = "") -> SurveyResult:
+        started = time.monotonic()
+        survey_id = self.store.upsert_survey(survey_name or url, url)
+        persona_id = self.store.upsert_persona(self.persona)
+        response_id = self.store.start_response(survey_id, persona_id)
+
+        result = SurveyResult(status=TerminalState.IN_PROGRESS, response_id=response_id)
+        seen_hashes: dict[str, int] = {}
+        answered_ids: set[str] = set()
+
+        try:
+            await page.goto(url, wait_until="domcontentloaded")
+            await page.wait_for_timeout(800)
+
+            for _ in range(self.max_pages):
+                snapshot = await self.observer.snapshot(page)
+                result.pages_visited += 1
+                state = self.classifier.classify(snapshot)
+
+                if state is not TerminalState.IN_PROGRESS:
+                    result.status = state
+                    break
+
+                page_hash = snapshot.page_hash()
+                seen_hashes[page_hash] = seen_hashes.get(page_hash, 0) + 1
+                if seen_hashes[page_hash] >= self.max_repeat:
+                    result.status = TerminalState.LOOP_DETECTED
+                    result.captures.extend(
+                        await self._capture(page, response_id, "loop_detected")
+                    )
+                    break
+
+                questions = self.normalizer.to_questions(snapshot)
+                pending = [q for q in questions if q.id not in answered_ids]
+                if not pending:
+                    result.status = TerminalState.ERROR
+                    result.captures.extend(
+                        await self._capture(page, response_id, "no_pending_questions")
+                    )
+                    break
+
+                for question in pending:
+                    answer = await self.router.route(question)
+                    result.answers.append(answer)
+                    self.store.record_answer(response_id, answer)
+                    if answer.lane is Lane.NONE or answer.value is None:
+                        continue
+                    try:
+                        await self.executor.apply(page, question, answer)
+                    except Exception as exc:
+                        result.captures.extend(
+                            await self._capture(page, response_id, f"action_error:{exc}")
+                        )
+                    answered_ids.add(question.id)
+
+                submitted = await self.executor.submit(page)
+                if not submitted:
+                    result.status = TerminalState.ERROR
+                    result.captures.extend(
+                        await self._capture(page, response_id, "submit_failed")
+                    )
+                    break
+                await page.wait_for_timeout(600)
+            else:
+                result.status = TerminalState.ERROR
+                result.captures.extend(
+                    await self._capture(page, response_id, "max_pages_reached")
+                )
+        except Exception as exc:
+            result.status = TerminalState.ERROR
+            result.captures.extend(
+                await self._capture(page, response_id, f"exception:{exc}")
+            )
+
+        duration_ms = int((time.monotonic() - started) * 1000)
+        result.duration_ms = duration_ms
+        self.store.finish_response(
+            response_id,
+            result.status,
+            answers={a.question_id: a.value for a in result.answers},
+            duration_ms=duration_ms,
+            meta={"pages_visited": result.pages_visited},
+        )
+        if result.status is TerminalState.COMPLETE:
+            self.store.record_earning(self.payout, survey_id, response_id)
+        return result
+
+    async def _capture(self, page: Any, response_id: int, reason: str) -> list[str]:
+        paths = await self.observer.capture_failure(page, reason)
+        saved: list[str] = []
+        for path in paths:
+            kind = "png" if path.suffix.lower() == ".png" else "html"
+            self.store.record_capture(kind, path, reason, response_id)
+            saved.append(str(path))
+        return saved

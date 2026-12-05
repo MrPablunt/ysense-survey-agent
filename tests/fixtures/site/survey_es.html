@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Encuesta de satisfacción</title>
+</head>
+<body>
+  <h1>Encuesta de satisfacción</h1>
+  <form id="survey-form" action="gracias.html" method="get">
+    <fieldset>
+      <legend>¿Qué tan satisfecho está con nuestro servicio?</legend>
+      <label><input type="radio" name="satisfaccion" value="1"> Muy insatisfecho</label>
+      <label><input type="radio" name="satisfaccion" value="2"> Insatisfecho</label>
+      <label><input type="radio" name="satisfaccion" value="3"> Neutral</label>
+      <label><input type="radio" name="satisfaccion" value="4"> Satisfecho</label>
+      <label><input type="radio" name="satisfaccion" value="5"> Muy satisfecho</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>¿En qué país vive?</legend>
+      <label><input type="radio" name="pais" value="mexico"> México</label>
+      <label><input type="radio" name="pais" value="canada"> Canadá</label>
+      <label><input type="radio" name="pais" value="espana"> España</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>¿Cuál es su nivel educativo más alto?</legend>
+      <label><input type="radio" name="educacion" value="primaria"> Primaria</label>
+      <label><input type="radio" name="educacion" value="secundaria"> Secundaria</label>
+      <label><input type="radio" name="educacion" value="universitaria"> Universitaria</label>
+      <label><input type="radio" name="educacion" value="posgrado"> Posgrado</label>
+    </fieldset>
+
+    <label for="cp">Código postal</label>
+    <input type="text" id="cp" name="cp">
+
+    <label for="comentarios">¿Qué podríamos mejorar?</label>
+    <textarea id="comentarios" name="comentarios" rows="3"></textarea>
+
+    <button type="submit">Enviar</button>
+  </form>
+</body>
+</html>

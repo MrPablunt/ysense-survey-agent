@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.config import PacingConfig
+from app.executor import Executor
+from app.models import Lane, TerminalState
+from app.persona import Persona
+from app.router import Router
+from app.store import Store
+
+
+class StubLLM:
+    def __init__(self, response: str = "Todo bien, seguiría usando el servicio.") -> None:
+        self.response = response
+        self.calls: list[str] = []
+
+    async def complete(self, prompt: str, **kwargs: object) -> str:
+        self.calls.append(prompt)
+        return self.response
+
+
+@pytest.mark.anyio
+async def test_agent_completes_a_survey(site, store: Store, persona: Persona, tmp_path: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.observer import Observer
+
+    llm = StubLLM()
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=tmp_path / "fails"),
+        router=Router(persona, llm=llm),
+        executor=Executor(PacingConfig.fast()),
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        result = await agent.run(page, site.url("survey_es.html"), "Encuesta ES")
+        await browser.close()
+
+    assert result.status is TerminalState.COMPLETE
+    assert result.pages_visited >= 2
+
+    responses = store.list_responses()
+    assert len(responses) == 1
+    assert responses[0]["status"] == TerminalState.COMPLETE.value
+
+    lanes = {
+        row["lane"]
+        for row in store.conn.execute("SELECT lane FROM answer").fetchall()
+    }
+    assert Lane.PROFILE.value in lanes
+    assert Lane.LLM.value in lanes
+
+
+@pytest.mark.anyio
+async def test_agent_demographics_are_not_asked_to_the_llm(site, store: Store, persona: Persona, tmp_path: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.executor import Executor
+    from app.observer import Observer
+
+    llm = StubLLM()
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=tmp_path / "fails"),
+        router=Router(persona, llm=llm),
+        executor=Executor(PacingConfig.fast()),
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        await agent.run(page, site.url("survey_es.html"), "Encuesta ES")
+        await browser.close()
+
+    # The LLM is consulted exactly once, for the open-text question only.
+    assert len(llm.calls) == 1
+    for prompt in llm.calls:
+        assert "edad" not in prompt.lower()
+        assert str(persona.zip_code) not in prompt
+
+
+@pytest.mark.anyio
+async def test_agent_detects_screen_out(site, store: Store, persona: Persona, tmp_path: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.executor import Executor
+    from app.observer import Observer
+
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=tmp_path / "fails"),
+        router=Router(persona, llm=StubLLM()),
+        executor=Executor(PacingConfig.fast()),
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        result = await agent.run(page, site.url("screenout.html"), "Screenout")
+        await browser.close()
+
+    assert result.status is TerminalState.SCREEN_OUT
+
+
+@pytest.mark.anyio
+async def test_agent_detects_quota_full(site, store: Store, persona: Persona, tmp_path: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.executor import Executor
+    from app.observer import Observer
+
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=tmp_path / "fails"),
+        router=Router(persona, llm=StubLLM()),
+        executor=Executor(PacingConfig.fast()),
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        result = await agent.run(page, site.url("quota.html"), "Quota")
+        await browser.close()
+
+    assert result.status is TerminalState.QUOTA_FULL
+
+
+@pytest.mark.anyio
+async def test_agent_detects_error_page(site, store: Store, persona: Persona, tmp_path: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.executor import Executor
+    from app.observer import Observer
+
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=tmp_path / "fails"),
+        router=Router(persona, llm=StubLLM()),
+        executor=Executor(PacingConfig.fast()),
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        result = await agent.run(page, site.url("error.html"), "Error")
+        await browser.close()
+
+    assert result.status is TerminalState.ERROR
+
+
+@pytest.mark.anyio
+async def test_agent_stops_on_repeated_page_hash(site, store: Store, persona: Persona, tmp_path: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.executor import Executor
+    from app.observer import Observer
+
+    fails = tmp_path / "fails"
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=fails),
+        router=Router(persona, llm=StubLLM()),
+        executor=Executor(PacingConfig.fast()),
+        max_repeat=2,
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        result = await agent.run(page, site.url("loop.html"), "Loop")
+        await browser.close()
+
+    assert result.status is TerminalState.LOOP_DETECTED
+    assert result.captures
+    assert any(path.endswith(".html") for path in result.captures)
+    assert any(path.endswith(".png") for path in result.captures)
+
+
+@pytest.mark.anyio
+async def test_agent_answers_iframe_questions(site, store: Store, persona: Persona, tmp_path: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.executor import Executor
+    from app.observer import Observer
+
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=tmp_path / "fails"),
+        router=Router(persona, llm=StubLLM()),
+        executor=Executor(PacingConfig.fast()),
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        await agent.run(page, site.url("step1.html"), "Step1")
+        await browser.close()
+
+    # The demographics live in an iframe: they must be answered from the persona.
+    rows = store.conn.execute(
+        "SELECT question_id, lane, value FROM answer WHERE question_id LIKE 'f1:%'"
+    ).fetchall()
+    assert rows, "no answers were recorded for the iframe frame"
+
+    lanes = {row["lane"] for row in rows}
+    assert Lane.PROFILE.value in lanes
+    assert Lane.LLM.value not in lanes
+
+    values = {json.loads(row["value"]) for row in rows if row["value"] is not None}
+    assert "25-34" in values
+    assert "Female" in values

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Demographics</title>
+</head>
+<body>
+  <form id="demographics">
+    <fieldset>
+      <legend>What is your age range?</legend>
+      <label><input type="radio" name="age" value="18-24"> 18-24</label>
+      <label><input type="radio" name="age" value="25-34"> 25-34</label>
+      <label><input type="radio" name="age" value="35-44"> 35-44</label>
+      <label><input type="radio" name="age" value="45-54"> 45-54</label>
+      <label><input type="radio" name="age" value="55-64"> 55-64</label>
+      <label><input type="radio" name="age" value="65+"> 65+</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Gender</legend>
+      <label><input type="radio" name="gender" value="Female"> Female</label>
+      <label><input type="radio" name="gender" value="Male"> Male</label>
+      <label><input type="radio" name="gender" value="Other"> Other</label>
+    </fieldset>
+
+    <label for="zip">ZIP code</label>
+    <input type="text" id="zip" name="zip">
+
+    <fieldset>
+      <legend>Rate the following</legend>
+      <table>
+        <tr><th>Item</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr>
+        <tr>
+          <td>Value for money</td>
+          <td><input type="radio" name="matrix_value" value="1"></td>
+          <td><input type="radio" name="matrix_value" value="2"></td>
+          <td><input type="radio" name="matrix_value" value="3"></td>
+          <td><input type="radio" name="matrix_value" value="4"></td>
+          <td><input type="radio" name="matrix_value" value="5"></td>
+        </tr>
+      </table>
+    </fieldset>
+  </form>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Loop</title>
+  <script>
+    // Always renders the same structure: the agent must detect the repeated page hash.
+    if (!sessionStorage.getItem('looped')) {
+      sessionStorage.setItem('looped', '1');
+    }
+  </script>
+</head>
+<body>
+  <h1>Please wait</h1>
+  <p>Loading the next question...</p>
+  <form action="loop.html" method="get">
+    <label for="note">Note</label>
+    <input type="text" id="note" name="note">
+    <button type="submit">Continue</button>
+  </form>
+</body>
+</html>

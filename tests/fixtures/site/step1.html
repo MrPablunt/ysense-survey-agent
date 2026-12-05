@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Customer satisfaction survey</title>
+</head>
+<body>
+  <h1>Customer satisfaction survey</h1>
+  <form id="survey-form" action="step2.html" method="get">
+    <fieldset>
+      <legend>How satisfied are you with our service?</legend>
+      <label><input type="radio" name="sat" value="1"> Very dissatisfied</label>
+      <label><input type="radio" name="sat" value="2"> Dissatisfied</label>
+      <label><input type="radio" name="sat" value="3"> Neutral</label>
+      <label><input type="radio" name="sat" value="4"> Satisfied</label>
+      <label><input type="radio" name="sat" value="5"> Very satisfied</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Which channels have you used? Select all that apply</legend>
+      <label><input type="checkbox" name="channels" value="web"> Web</label>
+      <label><input type="checkbox" name="channels" value="app"> Mobile app</label>
+      <label><input type="checkbox" name="channels" value="phone"> Phone</label>
+      <label><input type="checkbox" name="channels" value="store"> In store</label>
+    </fieldset>
+
+    <label for="country">Country of residence</label>
+    <select id="country" name="country">
+      <option value="">Select one</option>
+      <option>Mexico</option>
+      <option>Canada</option>
+      <option>Spain</option>
+    </select>
+
+    <label for="comments">Anything else you want to tell us?</label>
+    <textarea id="comments" name="comments" rows="4"></textarea>
+
+    <iframe src="demographics.html" width="420" height="320" title="Demographics"></iframe>
+
+    <button type="submit">Continue</button>
+  </form>
+</body>
+</html>
