@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<title>CV — Nombre(s) y apellido(s)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../base.css">
+<style>
+  .head { text-align: left; border-bottom: .4mm solid var(--rule); padding-bottom: 3mm; }
+  .name { font-size: 20pt; }
+  .project { margin-bottom: 3.4mm; border-left: .6mm solid var(--accent); padding-left: 3mm; }
+  .project__title { margin: 0; font-size: 10.4pt; font-weight: 600; }
+  .project__meta { margin: .2mm 0 0; font-size: 8.8pt; color: var(--muted); }
+  .project__desc { margin: .8mm 0 0; font-size: 9.4pt; }
+  .stack { margin: 1mm 0 0; font-size: 8.8pt; color: var(--muted); }
+  .cols-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6mm; }
+</style>
+</head>
+<body data-layout="estudiante">
+<div class="page">
+
+  <header class="head">
+    <h1 class="name" data-field="datos.nombre">Nombre(s) y apellido(s)</h1>
+    <p class="role" data-field="datos.titulo">Preparatoria terminada · En busca de su primer empleo formal</p>
+    <ul class="contact-inline">
+      <li data-field="datos.contacto.telefono">Teléfono con WhatsApp</li>
+      <li data-field="datos.contacto.correo">correo@ejemplo.com</li>
+      <li data-field="datos.contacto.ciudad">Ciudad, Estado</li>
+    </ul>
+  </header>
+
+  <section class="section">
+    <h2 class="section__title">Objetivo</h2>
+    <p class="text" data-field="datos.objetivo">Conseguir un puesto de [puesto al que aspiras] donde pueda aplicar lo que aprendí en la escuela y crecer con la empresa.</p>
+  </section>
+
+  <section class="section">
+    <h2 class="section__title">Formación</h2>
+    <!--repeat:datos.formacion-->
+    <div class="entry">
+      <div class="entry__head">
+        <h3 class="entry__title" data-field="titulo">Título o diplomado</h3>
+        <span class="entry__meta" data-field="periodo">2021 – 2024</span>
+      </div>
+      <p class="entry__sub" data-field="institucion">Institución educativa</p>
+      <p class="note" data-field="detalle">Detalle de la formación (materias, honores, promedio).</p>
+    </div>
+    <!--/repeat-->
+  </section>
+
+  <section class="section">
+    <h2 class="section__title">Proyectos</h2>
+    <!--repeat:datos.proyectos-->
+    <div class="project">
+      <h3 class="project__title" data-field="nombre">Nombre del proyecto</h3>
+      <p class="project__meta" data-field="contexto">Curso, taller o escuela</p>
+      <p class="project__desc" data-field="descripcion">Qué hiciste y para qué servía.</p>
+      <p class="stack" data-field="tecnologias">Herramientas que usaste</p>
+    </div>
+    <!--/repeat-->
+  </section>
+
+  <section class="section">
+    <h2 class="section__title">Experiencia</h2>
+    <!--repeat:datos.experiencia-->
+    <div class="entry">
+      <div class="entry__head">
+        <h3 class="entry__title" data-field="puesto">Puesto</h3>
+        <span class="entry__meta" data-field="periodo">Mes 2024 – Mes 2024</span>
+      </div>
+      <p class="entry__sub" data-field="empresa">Nombre del negocio · Ciudad</p>
+      <ul class="bullets">
+        <li data-field="logro">Logro o tarea que realizaste, con datos concretos.</li>
+      </ul>
+    </div>
+    <!--/repeat-->
+  </section>
+
+  <section class="section">
+    <h2 class="section__title">Habilidades e idiomas</h2>
+    <div class="cols-2">
+      <ul class="tags">
+        <!--repeat:datos.habilidades_tecnicas-->
+        <li data-field="item">Habilidad</li>
+        <!--/repeat-->
+      </ul>
+      <div class="pairs">
+        <!--repeat:datos.idiomas-->
+        <div>
+          <span class="k" data-field="idioma">Idioma</span>
+          <span class="v" data-field="nivel">Nivel</span>
+        </div>
+        <!--/repeat-->
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section__title">Referencias</h2>
+    <p class="note" data-field="datos.referencias">Referencias disponibles a solicitud.</p>
+  </section>
+
+</div>
+</body>
+</html>

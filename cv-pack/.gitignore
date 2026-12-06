@@ -1,0 +1,5 @@
+# Los datos del pack sí se versionan (el .gitignore de la raíz ignora cualquier carpeta "data").
+!data/
+
+# Las pruebas de impresión se regeneran; no se versionan.
+evidencia/*.pdf

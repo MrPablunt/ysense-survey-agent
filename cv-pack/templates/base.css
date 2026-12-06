@@ -1,0 +1,262 @@
+/* base.css — sistema visual compartido del pack de plantillas de CV.
+   Reglas base: A4 exacto, una sola página, tipografías de Google Fonts,
+   contraste AA y legibilidad impresa en blanco y negro. */
+
+:root {
+  --ink: #1a1d21;
+  --muted: #5a6169;
+  --accent: #1f4e79;
+  --accent-soft: #eef3f8;
+  --rule: #c9d6e2;
+  --band: #f4f8fb;
+  --band-ink: #1a1d21;
+  --on-accent: #ffffff;
+
+  --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --sans: "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+
+  --page-w: 210mm;
+  --page-h: 297mm;
+  --pad-x: 16mm;
+  --pad-y: 13mm;
+
+  --base: 10.3pt;
+  --leading: 1.36;
+}
+
+* { box-sizing: border-box; }
+
+html {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+body {
+  margin: 0;
+  background: #e9ecef;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--base);
+  line-height: var(--leading);
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page {
+  width: var(--page-w);
+  height: var(--page-h);
+  margin: 8mm auto;
+  padding: var(--pad-y) var(--pad-x);
+  background: #fff;
+  box-shadow: 0 2mm 8mm rgba(0, 0, 0, .18);
+}
+
+/* ---------- Encabezado ---------- */
+
+.name {
+  margin: 0;
+  font-size: 21pt;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -.01em;
+}
+
+.role {
+  margin: 1.2mm 0 0;
+  font-size: 10.4pt;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.contact-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1mm 4mm;
+  margin: 2.4mm 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 9.1pt;
+  color: var(--muted);
+}
+
+.contact-inline li { white-space: nowrap; }
+
+.contact-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 9.2pt;
+  line-height: 1.55;
+}
+
+.contact-list li { margin-bottom: 1.2mm; }
+
+.contact-list span {
+  display: block;
+  color: var(--muted);
+  font-size: 7.8pt;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+/* ---------- Secciones ---------- */
+
+.section { margin-top: 5mm; }
+
+.section__title {
+  display: flex;
+  align-items: center;
+  gap: 2.4mm;
+  margin: 0 0 2.2mm;
+  font-size: 8.6pt;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.section__title::after {
+  content: "";
+  flex: 1;
+  height: .3mm;
+  background: var(--rule);
+}
+
+.entry { margin-bottom: 3.2mm; break-inside: avoid; }
+
+.entry__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4mm;
+}
+
+.entry__title {
+  margin: 0;
+  font-size: 10.5pt;
+  font-weight: 600;
+}
+
+.entry__meta {
+  font-size: 8.7pt;
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.entry__sub {
+  margin: .3mm 0 0;
+  font-size: 9.3pt;
+  color: var(--muted);
+}
+
+.bullets {
+  margin: 1.2mm 0 0;
+  padding-left: 4mm;
+}
+
+.bullets li { margin-bottom: .8mm; }
+
+.bullets li::marker { color: var(--accent); }
+
+.note {
+  margin: 0;
+  font-size: 9.1pt;
+  color: var(--muted);
+}
+
+.text {
+  margin: 0;
+  font-size: 9.6pt;
+}
+
+/* ---------- Habilidades e idiomas ---------- */
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.4mm 1.8mm;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tags li {
+  padding: .7mm 1.8mm;
+  border: .25mm solid var(--rule);
+  border-radius: 1mm;
+  background: var(--accent-soft);
+  font-size: 8.9pt;
+}
+
+.tags--plain li {
+  border: 0;
+  padding: 0;
+  background: none;
+  font-size: 9.2pt;
+}
+
+.tags--plain li::after {
+  content: " ·";
+  color: var(--rule);
+}
+
+.tags--plain li:last-child::after { content: ""; }
+
+.pairs {
+  margin: 0;
+  font-size: 9.3pt;
+}
+
+.pairs div {
+  display: flex;
+  justify-content: space-between;
+  gap: 3mm;
+  padding: .7mm 0;
+  border-bottom: .25mm solid var(--rule);
+}
+
+.pairs div:last-child { border-bottom: 0; }
+
+.pairs dt, .pairs .k { color: var(--muted); }
+
+.pairs dd, .pairs .v { margin: 0; text-align: right; }
+
+/* ---------- Utilidades ---------- */
+
+.cols {
+  display: grid;
+  gap: 0 6mm;
+}
+
+.rule {
+  height: .3mm;
+  margin: 0;
+  border: 0;
+  background: var(--rule);
+}
+
+.band {
+  background: var(--band);
+  color: var(--band-ink);
+}
+
+.no-print { display: none; }
+
+@page {
+  size: A4;
+  margin: 0;
+}
+
+@media print {
+  body { background: #fff; }
+
+  .page {
+    margin: 0;
+    box-shadow: none;
+  }
+
+  a { color: inherit; text-decoration: none; }
+
+  .no-print { display: none !important; }
+}

@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "nota": "Variables CSS que sobreescribe cada paleta. Los colores se eligieron para cumplir contraste AA sobre fondo blanco y seguir siendo legibles impresos en blanco y negro.",
+  "variables_comunes": {
+    "--ink": "Texto principal",
+    "--muted": "Texto secundario",
+    "--accent": "Color de marca: títulos de sección, detalles y reglas",
+    "--accent-soft": "Relleno muy claro de etiquetas",
+    "--rule": "Líneas y bordes",
+    "--band": "Fondo de la columna lateral",
+    "--band-ink": "Texto sobre la columna lateral",
+    "--on-accent": "Texto sobre color de marca"
+  },
+  "paletas": [
+    {
+      "id": "azul-profundo",
+      "nombre": "Azul profundo",
+      "uso": "Corporativa, sobria y la más segura para sistemas de selección que filtran CV.",
+      "variables": {
+        "--ink": "#14181d",
+        "--muted": "#5a6169",
+        "--accent": "#1f4e79",
+        "--accent-soft": "#eef3f8",
+        "--rule": "#c9d6e2",
+        "--band": "#f4f8fb",
+        "--band-ink": "#14181d",
+        "--on-accent": "#ffffff"
+      }
+    },
+    {
+      "id": "verde-pizarra",
+      "nombre": "Verde pizarra",
+      "uso": "Serena y cercana, funciona bien en oficios de salud, servicio y medio ambiente.",
+      "variables": {
+        "--ink": "#14181d",
+        "--muted": "#55605c",
+        "--accent": "#1c5b4a",
+        "--accent-soft": "#ecf4f1",
+        "--rule": "#c4dbd3",
+        "--band": "#f3f8f6",
+        "--band-ink": "#14181d",
+        "--on-accent": "#ffffff"
+      }
+    },
+    {
+      "id": "terracota",
+      "nombre": "Terracota",
+      "uso": "Cálida y cercana, buena para ventas, retail y trabajo con clientes.",
+      "variables": {
+        "--ink": "#1a1614",
+        "--muted": "#63544c",
+        "--accent": "#8a3a22",
+        "--accent-soft": "#faf0eb",
+        "--rule": "#e8cec2",
+        "--band": "#fbf4f0",
+        "--band-ink": "#1a1614",
+        "--on-accent": "#ffffff"
+      }
+    },
+    {
+      "id": "mostaza",
+      "nombre": "Mostaza",
+      "uso": "Con carácter, funciona en oficios técnicos, mantenimiento y construcción.",
+      "variables": {
+        "--ink": "#1a1710",
+        "--muted": "#5f5744",
+        "--accent": "#785200",
+        "--accent-soft": "#fbf4e2",
+        "--rule": "#e8d6a6",
+        "--band": "#fbf7ea",
+        "--band-ink": "#1a1710",
+        "--on-accent": "#ffffff"
+      }
+    },
+    {
+      "id": "vino",
+      "nombre": "Vino",
+      "uso": "Elegante y sobria, para administración, hotelería y atención de calidad.",
+      "variables": {
+        "--ink": "#171317",
+        "--muted": "#63535d",
+        "--accent": "#6b1f3a",
+        "--accent-soft": "#f9eef2",
+        "--rule": "#e3c2d0",
+        "--band": "#faf1f4",
+        "--band-ink": "#171317",
+        "--on-accent": "#ffffff"
+      }
+    },
+    {
+      "id": "gris-carbono",
+      "nombre": "Gris carbón",
+      "uso": "Neutra, discreta y la que mejor se lee impresa en blanco y negro.",
+      "variables": {
+        "--ink": "#16181a",
+        "--muted": "#565b60",
+        "--accent": "#33383d",
+        "--accent-soft": "#f1f2f3",
+        "--rule": "#d2d5d8",
+        "--band": "#f5f6f7",
+        "--band-ink": "#16181a",
+        "--on-accent": "#ffffff"
+      }
+    },
+    {
+      "id": "turquesa",
+      "nombre": "Turquesa",
+      "uso": "Moderna y fresca, para tecnología, logística y trabajo con equipo.",
+      "variables": {
+        "--ink": "#12191a",
+        "--muted": "#4f5f61",
+        "--accent": "#0d626b",
+        "--accent-soft": "#e8f4f5",
+        "--rule": "#bfdee1",
+        "--band": "#f0f8f8",
+        "--band-ink": "#12191a",
+        "--on-accent": "#ffffff"
+      }
+    },
+    {
+      "id": "arena",
+      "nombre": "Arena",
+      "uso": "Sencilla y natural, para oficios al aire libre, servicentro y campo.",
+      "variables": {
+        "--ink": "#1b1713",
+        "--muted": "#605548",
+        "--accent": "#6a4a2d",
+        "--accent-soft": "#f8f2ea",
+        "--rule": "#e4d5c2",
+        "--band": "#faf6f0",
+        "--band-ink": "#1b1713",
+        "--on-accent": "#ffffff"
+      }
+    }
+  ]
+}

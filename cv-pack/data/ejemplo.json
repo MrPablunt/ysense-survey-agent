@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "id": "cv-ejemplo",
+  "layout": "clasico",
+  "paleta": "azul-profundo",
+  "nota": "Dos bloques: 'datos' es un CV de ejemplo ya llenado (para la guía y las vistas previas) y 'placeholders' es el texto de relleno que se inserta en las plantillas que se venden.",
+  "datos": {
+    "nombre": "Ana Sofía Ramírez Torres",
+    "titulo": "Preparatoria técnica en computación · Busca su primer empleo",
+    "contacto": {
+      "telefono": "777 123 4567",
+      "correo": "ana.ramirez.torres@gmail.com",
+      "ciudad": "Cuernavaca, Morelos",
+      "direccion": "Col. Lomas del Cerro, C.P. 62070"
+    },
+    "resumen": "Egresada de la Preparatoria Técnica Diego Rivera (2021–2024) con formación en computación y mantenimiento. Atendí clientes en una tienda de autoservicio y registré entradas y salidas en un puesto de vigilancia. Busco mi primer empleo formal para seguir formándome y aportar a un equipo.",
+    "objetivo": "Busco un puesto de auxiliar administrativo o atención al cliente en Cuernavaca, donde pueda aplicar mi formación en computación y crecer con la empresa.",
+    "disponibilidad": "Disponibilidad: inmediata",
+    "pretension": "Desde $8,000 mensuales",
+    "referencias": "Referencias disponibles a solicitud.",
+    "experiencia": [
+      {
+        "puesto": "Ayudante general de tienda",
+        "empresa": "Tienda de autoservicio · Cuernavaca",
+        "periodo": "Marzo 2024 – Julio 2024",
+        "logro": "Atendí clientes en piso, acomodé mercancía y apoyé el corte de caja al cierre."
+      },
+      {
+        "puesto": "Vigilante de turno",
+        "empresa": "Servicios de seguridad · Col. Lomas del Cerro",
+        "periodo": "Enero 2023 – Diciembre 2023",
+        "logro": "Registré entradas y salidas y redacté la bitácora de cada turno."
+      }
+    ],
+    "formacion": [
+      {
+        "titulo": "Bachillerato Técnico en computación",
+        "institucion": "Preparatoria Técnica Diego Rivera",
+        "periodo": "2021 – 2024",
+        "detalle": "Promedio 8.7. Talleres de mantenimiento de equipo y de bases de datos."
+      },
+      {
+        "titulo": "Curso de atención al cliente",
+        "institucion": "CECATI 12",
+        "periodo": "2023",
+        "detalle": "20 horas teórico-prácticas."
+      }
+    ],
+    "laboratoria": [
+      {
+        "titulo": "Practicante de soporte a cómputo",
+        "institucion": "Laboratorio comunitario de la Preparatoria Técnica Diego Rivera",
+        "periodo": "Agosto 2023 – Junio 2024",
+        "detalle": "Formateo equipos, instalo programas y atendí solicitudes de alumnos."
+      }
+    ],
+    "voluntariado": [
+      {
+        "puesto": "Auxiliar en biblioteca escolar",
+        "organizacion": "Biblioteca Comunitaria Lomas del Cerro",
+        "periodo": "Agosto 2023 – Diciembre 2023",
+        "logro": "Organicé la devolución de libros y ayudé a niños de primaria con sus tareas."
+      }
+    ],
+    "proyectos": [
+      {
+        "nombre": "App de lista de tareas",
+        "contexto": "Proyecto final de la materia de programación",
+        "descripcion": "Diseñé una aplicación móvil que organiza tareas por materia y avisa cuando se cumple una entrega.",
+        "tecnologias": "Scratch y Figma"
+      },
+      {
+        "nombre": "Red local del taller",
+        "contexto": "Proyecto de la materia de electrónica",
+        "descripcion": "Cableé y documenté una red local para ocho equipos del taller escolar.",
+        "tecnologias": "Cableado UTP y direccionamiento IP"
+      }
+    ],
+    "puntos_fortes": [
+      {
+        "punto_titulo": "Aprendo rápido",
+        "punto_detalle": "Aprendí a manejar el sistema de caja de la tienda en una semana."
+      },
+      {
+        "punto_titulo": "Trato bien a la gente",
+        "punto_detalle": "Atendí a más de sesenta clientes al día sin perder la calma."
+      },
+      {
+        "punto_titulo": "Orden y puntualidad",
+        "punto_detalle": "Llegué puntual a todos mis turnos durante dos años."
+      }
+    ],
+    "habilidades_tecnicas": [
+      "Microsoft Word",
+      "Microsoft Excel básico",
+      "Manejo de caja",
+      "Atención al cliente",
+      "Microsoft PowerPoint",
+      "Organización de almacén"
+    ],
+    "habilidades_blandas": [
+      "Buena comunicación",
+      "Trabajo en equipo",
+      "Puntualidad",
+      "Responsabilidad",
+      "Ganas de aprender"
+    ],
+    "idiomas": [
+      { "idioma": "Español", "nivel": "Lengua materna" },
+      { "idioma": "Inglés", "nivel": "Básico" }
+    ],
+    "certificaciones": [
+      "Primeros auxilios básicos",
+      "Manejo de alimentos (vigente)"
+    ]
+  },
+  "placeholders": {
+    "datos.nombre": "Nombre(s) y apellido(s)",
+    "datos.titulo": "Puesto al que aspiras",
+    "datos.contacto.telefono": "Teléfono con WhatsApp",
+    "datos.contacto.correo": "correo@ejemplo.com",
+    "datos.contacto.ciudad": "Ciudad, Estado",
+    "datos.contacto.direccion": "Colonia, C.P.",
+    "datos.resumen": "Escribe aquí dos o tres líneas sobre quién eres, qué estudiaste y qué buscas.",
+    "datos.objetivo": "Escribe el puesto al que aspiras y por qué te interesa ese trabajo.",
+    "datos.disponibilidad": "Disponibilidad: inmediata",
+    "datos.pretension": "Desde $8,000 mensuales",
+    "datos.referencias": "Referencias disponibles a solicitud.",
+    "puesto": "Puesto",
+    "empresa": "Nombre del negocio · Ciudad",
+    "periodo": "Mes 2024 – Mes 2024",
+    "logro": "Qué hiciste y qué lograste.",
+    "titulo": "Título o diplomado",
+    "institucion": "Institución educativa",
+    "detalle": "Detalle con un dato concreto.",
+    "organizacion": "Organización",
+    "nombre": "Nombre del proyecto",
+    "contexto": "Curso, taller o escuela",
+    "descripcion": "Qué hiciste y para qué servía.",
+    "tecnologias": "Herramientas que usaste",
+    "idioma": "Idioma",
+    "nivel": "Nivel",
+    "item": "Habilidad",
+    "certificacion": "Nombre de la certificación",
+    "punto_titulo": "Punto fuerte",
+    "punto_detalle": "Detalle con un dato concreto."
+  }
+}

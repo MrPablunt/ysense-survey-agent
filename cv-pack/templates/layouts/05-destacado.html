@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<title>CV — Nombre(s) y apellido(s)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../base.css">
+<style>
+  .head { border-bottom: .5mm solid var(--accent); padding-bottom: 4mm; }
+  .name { font-size: 23pt; }
+  .points { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin-top: 4mm; }
+  .point { border: .3mm solid var(--rule); border-top: .8mm solid var(--accent); padding: 2.4mm 2.6mm; }
+  .point b { display: block; font-size: 9.8pt; margin-bottom: .6mm; }
+  .point span { font-size: 8.8pt; color: var(--muted); line-height: 1.3; }
+  .body { display: grid; grid-template-columns: 1fr 58mm; gap: 0 7mm; }
+  .aside { padding-top: 5mm; }
+  .aside .section { margin-top: 5mm; }
+  .main .section:first-of-type { margin-top: 5mm; }
+</style>
+</head>
+<body data-layout="destacado">
+<div class="page">
+
+  <header class="head">
+    <h1 class="name" data-field="datos.nombre">Nombre(s) y apellido(s)</h1>
+    <p class="role" data-field="datos.titulo">Preparatoria terminada · En busca de su primer empleo formal</p>
+    <ul class="contact-inline">
+      <li data-field="datos.contacto.telefono">Teléfono con WhatsApp</li>
+      <li data-field="datos.contacto.correo">correo@ejemplo.com</li>
+      <li data-field="datos.contacto.ciudad">Ciudad, Estado</li>
+      <li data-field="datos.contacto.direccion">Colonia, C.P.</li>
+    </ul>
+    <div class="points">
+      <!--repeat:datos.puntos_fortes-->
+      <div class="point">
+        <b data-field="punto_titulo">Punto fuerte</b>
+        <span data-field="punto_detalle">Detalle con un dato concreto.</span>
+      </div>
+      <!--/repeat-->
+    </div>
+  </header>
+
+  <div class="body">
+    <div class="main">
+      <section class="section">
+        <h2 class="section__title">Perfil</h2>
+        <p class="text" data-field="datos.resumen">Persona recién egresada de preparatoria con ganas de aprender y de aportar en un equipo. Busca su primer empleo formal donde pueda seguir formándose.</p>
+      </section>
+
+      <section class="section">
+        <h2 class="section__title">Experiencia</h2>
+        <!--repeat:datos.experiencia-->
+        <div class="entry">
+          <div class="entry__head">
+            <h3 class="entry__title" data-field="puesto">Puesto</h3>
+            <span class="entry__meta" data-field="periodo">Mes 2024 – Mes 2024</span>
+          </div>
+          <p class="entry__sub" data-field="empresa">Nombre del negocio · Ciudad</p>
+          <ul class="bullets">
+            <li data-field="logro">Logro o tarea que realizaste, con datos concretos.</li>
+          </ul>
+        </div>
+        <!--/repeat-->
+      </section>
+
+      <section class="section">
+        <h2 class="section__title">Formación</h2>
+        <!--repeat:datos.formacion-->
+        <div class="entry">
+          <div class="entry__head">
+            <h3 class="entry__title" data-field="titulo">Título o diplomado</h3>
+            <span class="entry__meta" data-field="periodo">2021 – 2024</span>
+          </div>
+          <p class="entry__sub" data-field="institucion">Institución educativa</p>
+        </div>
+        <!--/repeat-->
+      </section>
+
+      <section class="section">
+        <h2 class="section__title">Prácticas</h2>
+        <!--repeat:datos.laboratoria-->
+        <div class="entry">
+          <div class="entry__head">
+            <h3 class="entry__title" data-field="titulo">Práctica o proyecto escolar</h3>
+            <span class="entry__meta" data-field="periodo">2024</span>
+          </div>
+          <p class="entry__sub" data-field="institucion">Institución donde hiciste las prácticas</p>
+          <ul class="bullets">
+            <li data-field="detalle">Qué hiciste durante las prácticas.</li>
+          </ul>
+        </div>
+        <!--/repeat-->
+      </section>
+    </div>
+
+    <aside class="aside">
+      <section class="section">
+        <h2 class="section__title">Habilidades</h2>
+        <ul class="tags">
+          <!--repeat:datos.habilidades_tecnicas-->
+          <li data-field="item">Habilidad</li>
+          <!--/repeat-->
+        </ul>
+      </section>
+
+      <section class="section">
+        <h2 class="section__title">Habilidades personales</h2>
+        <ul class="tags tags--plain">
+          <!--repeat:datos.habilidades_blandas-->
+          <li data-field="item">Habilidad</li>
+          <!--/repeat-->
+        </ul>
+      </section>
+
+      <section class="section">
+        <h2 class="section__title">Idiomas</h2>
+        <div class="pairs">
+          <!--repeat:datos.idiomas-->
+          <div>
+            <span class="k" data-field="idioma">Idioma</span>
+            <span class="v" data-field="nivel">Nivel</span>
+          </div>
+          <!--/repeat-->
+        </div>
+      </section>
+
+      <section class="section">
+        <h2 class="section__title">Objetivo</h2>
+        <p class="note" data-field="datos.objetivo">Conseguir un puesto de [puesto al que aspiras] donde pueda aplicar lo que aprendí en la escuela y crecer con la empresa.</p>
+      </section>
+
+      <section class="section">
+        <h2 class="section__title">Referencias</h2>
+        <p class="note" data-field="datos.referencias">Referencias disponibles a solicitud.</p>
+      </section>
+    </aside>
+  </div>
+
+</div>
+</body>
+</html>

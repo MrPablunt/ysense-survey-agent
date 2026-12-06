@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<title>CV — Nombre(s) y apellido(s)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../base.css">
+<style>
+  .page { display: grid; grid-template-columns: 62mm 1fr; padding: 0; }
+  .side { background: var(--band); padding: 13mm 7mm 13mm 6mm; }
+  .main { padding: 13mm 14mm 13mm 0; }
+  .side .name { font-size: 16pt; }
+  .side .section { margin-top: 6mm; }
+  .side .section:first-of-type { margin-top: 5mm; }
+  .side .contact-list { font-size: 9pt; }
+  .main .section:first-of-type { margin-top: 4mm; }
+  .divider { height: .4mm; background: var(--accent); margin: 3mm 0 0; width: 18mm; }
+</style>
+</head>
+<body data-layout="doble-columna">
+<div class="page">
+
+  <aside class="side">
+    <h1 class="name" data-field="datos.nombre">Nombre(s) y apellido(s)</h1>
+    <p class="role" data-field="datos.titulo">Preparatoria terminada · Primer empleo</p>
+    <hr class="divider">
+
+    <section class="section">
+      <h2 class="section__title">Contacto</h2>
+      <ul class="contact-list">
+        <li><span>Teléfono</span><b data-field="datos.contacto.telefono">Teléfono con WhatsApp</b></li>
+        <li><span>Correo</span><b data-field="datos.contacto.correo">correo@ejemplo.com</b></li>
+        <li><span>Ciudad</span><b data-field="datos.contacto.ciudad">Ciudad, Estado</b></li>
+        <li><span>Dirección</span><b data-field="datos.contacto.direccion">Colonia, C.P.</b></li>
+      </ul>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Habilidades</h2>
+      <ul class="tags">
+        <!--repeat:datos.habilidades_tecnicas-->
+        <li data-field="item">Habilidad</li>
+        <!--/repeat-->
+      </ul>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Habilidades personales</h2>
+      <ul class="tags tags--plain">
+        <!--repeat:datos.habilidades_blandas-->
+        <li data-field="item">Habilidad</li>
+        <!--/repeat-->
+      </ul>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Idiomas</h2>
+      <div class="pairs">
+        <!--repeat:datos.idiomas-->
+        <div>
+          <span class="k" data-field="idioma">Idioma</span>
+          <span class="v" data-field="nivel">Nivel</span>
+        </div>
+        <!--/repeat-->
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Disponibilidad</h2>
+      <p class="note" data-field="datos.disponibilidad">Disponibilidad: inmediata</p>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Referencias</h2>
+      <p class="note" data-field="datos.referencias">Referencias disponibles a solicitud.</p>
+    </section>
+  </aside>
+
+  <main class="main">
+    <section class="section">
+      <h2 class="section__title">Perfil</h2>
+      <p class="text" data-field="datos.resumen">Persona recién egresada de preparatoria con ganas de aprender y de aportar en un equipo. Busca su primer empleo formal donde pueda seguir formándose.</p>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Objetivo</h2>
+      <p class="text" data-field="datos.objetivo">Conseguir un puesto de [puesto al que aspiras] donde pueda aplicar lo que aprendí en la escuela y crecer con la empresa.</p>
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Experiencia</h2>
+      <!--repeat:datos.experiencia-->
+      <div class="entry">
+        <div class="entry__head">
+          <h3 class="entry__title" data-field="puesto">Puesto</h3>
+          <span class="entry__meta" data-field="periodo">Mes 2024 – Mes 2024</span>
+        </div>
+        <p class="entry__sub" data-field="empresa">Nombre del negocio · Ciudad</p>
+        <ul class="bullets">
+          <li data-field="logro">Logro o tarea que realizaste, con datos concretos.</li>
+        </ul>
+      </div>
+      <!--/repeat-->
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Formación</h2>
+      <!--repeat:datos.formacion-->
+      <div class="entry">
+        <div class="entry__head">
+          <h3 class="entry__title" data-field="titulo">Título o diplomado</h3>
+          <span class="entry__meta" data-field="periodo">2021 – 2024</span>
+        </div>
+        <p class="entry__sub" data-field="institucion">Institución educativa</p>
+      </div>
+      <!--/repeat-->
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Trabajo voluntario</h2>
+      <!--repeat:datos.voluntariado-->
+      <div class="entry">
+        <div class="entry__head">
+          <h3 class="entry__title" data-field="puesto">Puesto o actividad</h3>
+          <span class="entry__meta" data-field="periodo">Mes 2024 – Mes 2024</span>
+        </div>
+        <p class="entry__sub" data-field="organizacion">Organización</p>
+      </div>
+      <!--/repeat-->
+    </section>
+
+    <section class="section">
+      <h2 class="section__title">Certificaciones</h2>
+      <ul class="tags tags--plain">
+        <!--repeat:datos.certificaciones-->
+        <li data-field="certificacion">Certificación</li>
+        <!--/repeat-->
+      </ul>
+    </section>
+  </main>
+
+</div>
+</body>
+</html>
