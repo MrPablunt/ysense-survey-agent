@@ -233,6 +233,39 @@ async def test_agent_answers_iframe_questions(site, store: Store, persona: Perso
 
 
 @pytest.mark.anyio
+async def test_agent_answers_a_question_repeated_in_the_next_page(
+    site, store: Store, persona: Persona, tmp_path: Path
+) -> None:
+    """The answered set is cleared after a submit, so the next page is answered again."""
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.executor import Executor
+    from app.observer import Observer
+
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=tmp_path / "fails"),
+        router=Router(persona, llm=StubLLM()),
+        executor=Executor(PacingConfig.fast()),
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        result = await agent.run(page, site.url("repeat_question.html"), "Repetida")
+        await browser.close()
+
+    assert result.status is TerminalState.COMPLETE
+
+    rows = store.conn.execute("SELECT question_id, lane, value FROM answer").fetchall()
+    assert len(rows) == 2
+    assert len({row["question_id"] for row in rows}) == 1
+    assert {row["lane"] for row in rows} == {Lane.PROFILE.value}
+
+
+@pytest.mark.anyio
 async def test_agent_handles_a_spa_with_one_question_per_page(
     site, store: Store, persona: Persona, tmp_path: Path
 ) -> None:

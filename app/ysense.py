@@ -250,20 +250,28 @@ class YSensePanel:
             if not self._left_panel(page.url):
                 self.log(f"Encuesta abierta: {survey.label}")
                 return page
+        if not survey.url:
+            self.log(f"No se encontró la fila de «{survey.label}» y no hay enlace directo.")
+            return page
         await page.goto(survey.url, wait_until="domcontentloaded")
         self.log(f"Encuesta abierta por enlace directo: {survey.label}")
         return page
+
     async def _find_row(self, survey: PanelSurvey) -> Any:
+        """Locate the exact row of a survey, or nothing.
+
+        The panel lists one row per survey; matching by ``data-survey_id`` is
+        the only safe way to pick one, because any other row belongs to a
+        different survey.
+        """
         page = self.page
-        selectors = []
-        if survey.survey_id:
-            selectors.extend(
-                [
-                    f'tr.survey-link[data-survey_id="{survey.survey_id}"]',
-                    f'a.insurvey[data-survey_id="{survey.survey_id}"]',
-                    f'a[data-survey_id="{survey.survey_id}"]',
-                ]
-            )
+        if not survey.survey_id:
+            return None
+        selectors = (
+            f'tr.survey-link[data-survey_id="{survey.survey_id}"]',
+            f'a.insurvey[data-survey_id="{survey.survey_id}"]',
+            f'a[data-survey_id="{survey.survey_id}"]',
+        )
         for selector in selectors:
             try:
                 handle = await page.query_selector(selector)
@@ -271,10 +279,7 @@ class YSensePanel:
                 handle = None
             if handle is not None:
                 return handle
-        try:
-            return await page.query_selector("tr.survey-link, a.insurvey")
-        except Exception:
-            return None
+        return None
 
     def _left_panel(self, url: str) -> bool:
         target = self.panel_url.rstrip("/")

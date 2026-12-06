@@ -198,6 +198,9 @@ class SurveyAgent:
                         await self._capture(page, response_id, "submit_failed")
                     )
                     break
+                # The next page may repeat the same question ids, so the
+                # answered set starts empty again.
+                answered_ids.clear()
                 await page.wait_for_timeout(600)
             else:
                 result.status = TerminalState.ERROR

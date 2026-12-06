@@ -16,6 +16,10 @@ COMPLETE_PATTERNS = (
     r"finalizado",
     r"completada con éxito",
     r"completed successfully",
+    r"already completed (?:this|the|your) survey",
+    r"you have already completed",
+    r"ya completaste (?:esta|la|el) encuesta",
+    r"ya complet[oó] (?:esta|la|el) encuesta",
 )
 
 SCREEN_OUT_PATTERNS = (
@@ -81,12 +85,12 @@ class Classifier:
         text = snapshot.text or ""
         if not text.strip() and not snapshot.has_controls():
             return TerminalState.ERROR
-        if self.quota_re.search(text):
-            return TerminalState.QUOTA_FULL
-        if self.screen_out_re.search(text):
-            return TerminalState.SCREEN_OUT
         if self.complete_re.search(text):
             return TerminalState.COMPLETE
+        if self.screen_out_re.search(text):
+            return TerminalState.SCREEN_OUT
+        if self.quota_re.search(text):
+            return TerminalState.QUOTA_FULL
         if self.error_re.search(text):
             return TerminalState.ERROR
         if not snapshot.has_controls():
@@ -94,12 +98,12 @@ class Classifier:
         return TerminalState.IN_PROGRESS
 
     def classify_text(self, text: str, has_controls: bool = True) -> TerminalState:
-        if self.quota_re.search(text):
-            return TerminalState.QUOTA_FULL
-        if self.screen_out_re.search(text):
-            return TerminalState.SCREEN_OUT
         if self.complete_re.search(text):
             return TerminalState.COMPLETE
+        if self.screen_out_re.search(text):
+            return TerminalState.SCREEN_OUT
+        if self.quota_re.search(text):
+            return TerminalState.QUOTA_FULL
         if self.error_re.search(text):
             return TerminalState.ERROR
         if not has_controls:

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Encuesta de dos pasos</title>
+</head>
+<body>
+  <!--
+    La misma pregunta aparece en las dos páginas, como en los cuestionarios
+    largos que repiten el bloque de demografía en cada sección.
+  -->
+  <div id="app"></div>
+
+  <script>
+    const STEPS = [
+      { step: "Paso 1 de 2", id: "f0" },
+      { step: "Paso 2 de 2", id: "f1" }
+    ];
+
+    let index = 0;
+
+    function render() {
+      const app = document.getElementById("app");
+      if (index >= STEPS.length) {
+        app.innerHTML = "<h1>Gracias por participar</h1>";
+        return;
+      }
+      const current = STEPS[index];
+      app.innerHTML =
+        "<h2>" + current.step + "</h2>" +
+        "<input type='text' name='edad' id='" + current.id + "' aria-label='¿Cuál es su edad?'>" +
+        "<button type='button' id='next'>Continuar</button>";
+      document.getElementById("next").addEventListener("click", function () {
+        index += 1;
+        render();
+      });
+    }
+
+    setTimeout(render, 200);
+  </script>
+</body>
+</html>

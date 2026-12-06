@@ -238,3 +238,75 @@ def test_detect_attribute_maps_prompts() -> None:
     assert detect_attribute("What is your gender?", "q2") == "gender"
     assert detect_attribute("ZIP code", "q3") == "zip_code"
     assert detect_attribute("How satisfied are you?", "q4") is None
+
+
+def _required(question: Question) -> Question:
+    return Question(**{**question.__dict__, "required": True})
+
+
+@pytest.mark.anyio
+async def test_required_demographic_without_persona_data_falls_to_the_rules_lane() -> None:
+    llm = RecordingLLM()
+    router = Router(Persona(age=None), llm=llm)
+    question = _required(
+        make_question(
+            "age",
+            "¿Cuál es su edad?",
+            QuestionKind.SINGLE,
+            ("18-24", "25-34", "35-44"),
+            demographic=True,
+        )
+    )
+
+    answer = await router.route(question)
+
+    assert answer.lane is Lane.RULES
+    assert answer.value == "18-24"
+    assert llm.prompts == []
+
+
+@pytest.mark.anyio
+async def test_required_open_text_demographic_without_data_never_reaches_the_llm() -> None:
+    llm = RecordingLLM()
+    router = Router(Persona(age=None), llm=llm)
+    question = _required(
+        make_question("q1", "¿Cuántos años tiene?", QuestionKind.TEXT)
+    )
+
+    answer = await router.route(question)
+
+    assert answer.lane is Lane.RULES
+    assert answer.value == ""
+    assert llm.prompts == []
+
+
+@pytest.mark.anyio
+async def test_optional_demographic_without_persona_data_is_answered_by_the_rules() -> None:
+    llm = RecordingLLM()
+    router = Router(Persona(age=None), llm=llm)
+    question = make_question(
+        "age",
+        "¿Cuál es su edad?",
+        QuestionKind.SINGLE,
+        ("18-24", "25-34", "35-44"),
+        demographic=True,
+    )
+
+    answer = await router.route(question)
+
+    assert answer.lane is Lane.RULES
+    assert answer.value in {"18-24", "25-34", "35-44"}
+    assert llm.prompts == []
+
+
+@pytest.mark.anyio
+async def test_optional_open_text_demographic_without_data_asks_for_the_persona() -> None:
+    llm = RecordingLLM()
+    router = Router(Persona(age=None), llm=llm)
+    question = make_question("q1", "¿Cuántos años tiene?", QuestionKind.TEXT)
+
+    answer = await router.route(question)
+
+    assert answer.lane is Lane.NONE
+    assert answer.needs_persona is True
+    assert llm.prompts == []

@@ -29,6 +29,35 @@ def test_quota_full_page_is_classified() -> None:
     assert state is TerminalState.QUOTA_FULL
 
 
+def test_already_completed_survey_is_complete_not_quota() -> None:
+    classifier = Classifier()
+
+    assert classifier.classify_text("You have already completed this survey") is TerminalState.COMPLETE
+    assert classifier.classify_text("Ya completaste esta encuesta") is TerminalState.COMPLETE
+
+
+def test_complete_wins_over_screen_out_and_quota() -> None:
+    classifier = Classifier()
+
+    assert (
+        classifier.classify_text("Thank you for your participation. The quota is full.")
+        is TerminalState.COMPLETE
+    )
+    assert (
+        classifier.classify_text("You are not eligible. Thank you for your participation.")
+        is TerminalState.COMPLETE
+    )
+
+
+def test_screen_out_wins_over_quota() -> None:
+    classifier = Classifier()
+
+    assert (
+        classifier.classify_text("You are not eligible. The quota has been reached.")
+        is TerminalState.SCREEN_OUT
+    )
+
+
 def test_error_page_is_classified() -> None:
     state = Classifier().classify(load_snapshot("error.html"))
 

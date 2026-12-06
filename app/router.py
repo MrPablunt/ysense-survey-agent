@@ -105,7 +105,7 @@ class Router:
     async def route(self, question: Question) -> Answer:
         if question.is_demographic:
             answer = self._profile_lane(question)
-            if answer.lane is Lane.PROFILE:
+            if answer is not None and answer.lane is Lane.PROFILE:
                 return answer
             # Demographics never reach the LLM: fall back to deterministic rules.
             fallback = self._rules_lane(question)
@@ -114,7 +114,10 @@ class Router:
         if question.kind is QuestionKind.TEXT:
             attribute = detect_attribute(question.prompt, question.name)
             if attribute in DEMOGRAPHIC_ATTRIBUTES:
-                return self._profile_lane(question)
+                answer = self._profile_lane(question)
+                if answer is not None:
+                    return answer
+                return self._rules_lane(question)
             return await self._llm_lane(question)
         profile_answer = self._profile_lane(question, allow_missing=True)
         if profile_answer is not None:
@@ -126,7 +129,9 @@ class Router:
     def _profile_lane(self, question: Question, allow_missing: bool = False) -> Answer | None:
         attribute = detect_attribute(question.prompt, question.name)
         if attribute is None:
-            return None if allow_missing else Answer(
+            if allow_missing or question.required:
+                return None
+            return Answer(
                 question_id=question.id,
                 value=None,
                 lane=Lane.NONE,
@@ -135,7 +140,7 @@ class Router:
             )
         value = self.mapper.value_for(attribute)
         if value is None:
-            if allow_missing:
+            if allow_missing or question.required:
                 return None
             return Answer(
                 question_id=question.id,
@@ -268,6 +273,9 @@ class Router:
     def _deterministic_fallback(self, question: Question) -> Any:
         if question.kind is QuestionKind.MULTI:
             return [question.options[0]] if question.options else []
+        if question.required:
+            # A required question can never be left blank.
+            return question.options[0] if question.options else ""
         if question.options:
             digest = hashlib.sha256(
                 f"{self.persona.fingerprint()}|{question.id}".encode("utf-8")

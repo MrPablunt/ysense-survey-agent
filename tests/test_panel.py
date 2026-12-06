@@ -107,3 +107,47 @@ def test_choose_survey_follows_the_criterion() -> None:
     assert choose_survey(surveys, "first").survey_id == "1"
     assert choose_survey(surveys, "reward", exclude={"1"}).survey_id == "2"
     assert choose_survey(surveys, "reward", exclude={"1", "2", "3"}) is None
+
+
+@pytest.mark.anyio
+async def test_find_row_only_matches_the_requested_survey_id(site) -> None:
+    from playwright.async_api import async_playwright
+
+    from app.ysense import PanelSurvey
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        panel = _panel(page, site)
+        await panel.open_panel()
+
+        found = await panel._find_row(PanelSurvey("cpx", "CPX", "$1.50", 1.5, 12, "u", "7001"))
+        assert found is not None
+
+        missing = await panel._find_row(PanelSurvey("x", "X", "$1", 1.0, 5, "u", "9999"))
+        assert missing is None
+
+        without_id = await panel._find_row(PanelSurvey("x", "X", "$1", 1.0, 5, "u", ""))
+        assert without_id is None
+        await browser.close()
+
+
+@pytest.mark.anyio
+async def test_open_survey_does_not_open_another_survey_when_the_row_is_gone(site) -> None:
+    from playwright.async_api import async_playwright
+
+    from app.ysense import PanelSurvey
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        panel = _panel(page, site)
+        await panel.open_panel()
+
+        # The id does not exist in the panel and there is no direct link either.
+        opened = await panel.open_survey(PanelSurvey("x", "X", "$1", 1.0, 5, "", "9999"))
+
+        assert opened.url.endswith("panel/surveys.html")
+        assert "survey_cpx" not in opened.url
+        assert "survey_dynata" not in opened.url
+        await browser.close()
