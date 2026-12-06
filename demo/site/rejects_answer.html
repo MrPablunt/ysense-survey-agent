@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Encuesta que rechaza la respuesta</title>
+</head>
+<body>
+  <!--
+    El sitio borra lo que se escribe: la respuesta nunca queda en la página.
+    El agente no debe dar la pregunta por respondida cuando el control no
+    muestra el valor.
+  -->
+  <div id="app">
+    <h2>¿Qué mejorarías de la experiencia de tomar encuestas en línea?</h2>
+    <textarea id="respuesta" name="respuesta" rows="4"></textarea>
+    <button type="button" id="continuar">Continuar</button>
+  </div>
+
+  <script>
+    const area = document.getElementById("respuesta");
+    area.addEventListener("input", function () {
+      area.value = "";
+    });
+    document.getElementById("continuar").addEventListener("click", function () {
+      document.getElementById("app").innerHTML = "<h1>Gracias por participar</h1>";
+    });
+  </script>
+</body>
+</html>

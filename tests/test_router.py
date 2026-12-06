@@ -130,16 +130,16 @@ async def test_rules_lane_answers_yes_no_question() -> None:
 
 
 @pytest.mark.anyio
-async def test_unknown_choice_falls_back_to_deterministic_rule() -> None:
-    llm = RecordingLLM()
+async def test_unknown_choice_is_answered_by_the_model() -> None:
+    llm = RecordingLLM(response="B")
     router = Router(Persona(), llm=llm)
     question = make_question("mystery", "Choose the shape of a cloud", QuestionKind.SINGLE, ("A", "B", "C"))
 
     answer = await router.route(question)
 
-    assert answer.lane is Lane.RULES
-    assert answer.value in {"A", "B", "C"}
-    assert llm.prompts == []
+    assert answer.lane is Lane.LLM
+    assert answer.value == "B"
+    assert llm.prompts
 
 
 @pytest.mark.anyio
@@ -165,7 +165,8 @@ async def test_llm_failure_does_not_break_the_run() -> None:
     answer = await router.route(question)
 
     assert answer.lane is Lane.LLM
-    assert answer.value == ""
+    assert answer.value
+    assert router.last_llm_error.startswith("llm_error")
 
 
 @pytest.mark.anyio

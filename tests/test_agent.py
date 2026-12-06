@@ -296,3 +296,84 @@ async def test_agent_handles_a_spa_with_one_question_per_page(
     rows = store.conn.execute("SELECT question_id, lane FROM answer").fetchall()
     assert len(rows) == 3
     assert {row["lane"] for row in rows} == {Lane.RULES.value, Lane.PROFILE.value, Lane.LLM.value}
+
+
+@pytest.mark.anyio
+async def test_agent_waits_for_a_question_that_renders_late(
+    site, store: Store, persona: Persona, tmp_path: Path
+) -> None:
+    """The provider mounts its form seconds after the page loads.
+
+    The agent used to read the waiting screen as a survey without questions
+    and to end with an error and nothing answered.
+    """
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.executor import Executor
+    from app.observer import Observer
+
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=tmp_path / "fails"),
+        router=Router(persona, llm=StubLLM()),
+        executor=Executor(PacingConfig.fast()),
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        result = await agent.run(page, site.url("late_question.html"), "Tardía")
+        await browser.close()
+
+    assert result.status is TerminalState.COMPLETE
+
+    rows = store.conn.execute("SELECT question_id, lane, value FROM answer").fetchall()
+    assert len(rows) == 1
+    assert rows[0]["lane"] == Lane.LLM.value
+    assert rows[0]["value"]
+
+    reasons = {
+        row["reason"]
+        for row in store.conn.execute("SELECT reason FROM capture").fetchall()
+    }
+    assert "no_pending_questions" not in reasons
+
+
+@pytest.mark.anyio
+async def test_agent_does_not_count_an_answer_that_did_not_land(
+    site, store: Store, persona: Persona, tmp_path: Path
+) -> None:
+    """A control that refuses the value is retried, not taken as answered."""
+    from playwright.async_api import async_playwright
+
+    from app.agent import SurveyAgent
+    from app.executor import Executor
+    from app.observer import Observer
+
+    agent = SurveyAgent(
+        persona=persona,
+        store=store,
+        observer=Observer(fails_dir=tmp_path / "fails"),
+        router=Router(persona, llm=StubLLM()),
+        executor=Executor(PacingConfig.fast()),
+    )
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        result = await agent.run(page, site.url("rejects_answer.html"), "Rechaza")
+        await browser.close()
+
+    reasons = {
+        row["reason"]
+        for row in store.conn.execute("SELECT reason FROM capture").fetchall()
+    }
+    assert "answer_not_applied" in reasons
+
+    rows = store.conn.execute("SELECT question_id FROM answer").fetchall()
+    # The question was routed twice: the first attempt and the retry.
+    assert len(rows) == 2
+    assert len({row["question_id"] for row in rows}) == 1
+    assert "respuesta" in rows[0]["question_id"]

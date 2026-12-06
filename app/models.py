@@ -27,6 +27,8 @@ class TerminalState(str, Enum):
     QUOTA_FULL = "quota_full"
     ERROR = "error"
     LOOP_DETECTED = "loop_detected"
+    STOPPED = "stopped"
+    LEFT_PROVIDER = "left_provider"
 
 
 TERMINAL_STATES = frozenset(
@@ -36,6 +38,7 @@ TERMINAL_STATES = frozenset(
         TerminalState.QUOTA_FULL,
         TerminalState.ERROR,
         TerminalState.LOOP_DETECTED,
+        TerminalState.LEFT_PROVIDER,
     }
 )
 

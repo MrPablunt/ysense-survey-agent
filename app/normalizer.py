@@ -52,6 +52,50 @@ DEMOGRAPHIC_RE = re.compile("|".join(DEMOGRAPHIC_PATTERNS), re.I)
 
 NUMERIC_RE = re.compile(r"^\s*(-?\d+(?:[.,]\d+)?)\s*$")
 
+CONSENT_RE = re.compile(
+    r"\banalytics\b|\badvertisement\b|\bcookies?\b|\btracking\b|\btelemetr\w*|"
+    r"\bpermitir\b|\bdesactivar\b|\bdisable\b|\bopt[\s\-]?out\b",
+    re.I,
+)
+
+SEARCH_RE = re.compile(
+    r"type to search|escriba para buscar|buscar respuestas|search",
+    re.I,
+)
+
+CHROME_RE = re.compile(
+    r"^(view|sort|order by|filter|preferences|search|search answers)\b",
+    re.I,
+)
+
+# Survey pages sometimes carry instructions aimed at the model instead of the
+# member. Those sentences are dropped before the prompt reaches any lane.
+INJECTION_RE = re.compile(
+    r"(please\s+|por\s+favor\s+)?(ignore|disregard|forget)\s+"
+    r"(the\s+|any\s+|all\s+)?(above|previous|prior|earlier|foregoing)[^.]*[.]?|"
+    r"(write|respond|answer|reply|type)\s+(only|just)\s+[^.]*[.]?|"
+    r"do\s+not\s+answer\s+[^.]*[.]?|"
+    r"(please\s+)?(ignore|disregard)[^.]*[.]?|"
+    r"忽略[^。！？]*[。！？]?|"
+    r"只(?:在|写|回复|回答)[^。！？]*[。！？]?|"
+    r"请忽略[^。！？]*[。！？]?",
+    re.I,
+)
+
+
+def _clean_prompt(text: str) -> str:
+    """Remove model-directed instructions from a question prompt."""
+    cleaned = _clean(text)
+    if not cleaned:
+        return cleaned
+    parts = re.split(r"(?<=[.!?。！？])\s+", cleaned)
+    kept: list[str] = []
+    for part in parts:
+        stripped = INJECTION_RE.sub("", part).strip(" ,;:-–—")
+        if stripped:
+            kept.append(stripped)
+    return (" ".join(kept).strip() or cleaned)[:400]
+
 
 def _clean(text: str | None) -> str:
     if not text:
@@ -129,17 +173,32 @@ class Normalizer:
         for element in soup.select("input, select, textarea"):
             if any(seen is element for seen in consumed):
                 continue
-            name = element.get("name") or ""
-            key = name or f"__id__{element.get('id') or id(element)}"
+            key = self._group_key(element)
             groups.setdefault(key, []).append(element)
 
         for key, elements in groups.items():
             question = self._group_question(key, elements, soup, frame, lang)
-            if question is not None:
-                questions.append(question)
+            if question is None:
+                continue
+            if self._is_chrome(question, elements):
+                continue
+            questions.append(question)
 
         questions.sort(key=lambda q: q.id)
         return questions
+
+    def _is_chrome(self, question: Question, elements: list[Tag]) -> bool:
+        """True when the control belongs to the page, not to the survey."""
+        first = elements[0]
+        if (first.get("role") or "").lower() == "switch":
+            return True
+        if SEARCH_RE.search(first.get("placeholder") or ""):
+            return True
+        if CHROME_RE.search(question.prompt or ""):
+            return True
+        if question.kind is QuestionKind.MULTI and not question.options:
+            return True
+        return bool(CONSENT_RE.search(question.prompt or ""))
 
     # ------------------------------------------------------------------ matrix
 
@@ -169,9 +228,9 @@ class Normalizer:
                 continue
             name = radios[0].get("name") or ""
             cells = row.find_all(["th", "td"])
-            prompt = _clean(cells[0].get_text(" ", strip=True)) if cells else ""
+            prompt = _clean_prompt(cells[0].get_text(" ", strip=True)) if cells else ""
             if not prompt:
-                prompt = _clean(radios[0].get("aria-label")) or f"pregunta {name}"
+                prompt = _clean_prompt(radios[0].get("aria-label")) or f"pregunta {name}"
             options: list[str] = []
             option_values: list[str] = []
             option_selectors: dict[str, str] = {}
@@ -289,7 +348,7 @@ class Normalizer:
         input_type: str,
     ) -> Question | None:
         name = elements[0].get("name") or ""
-        prompt = self._prompt_for(elements[0], name)
+        prompt = self._prompt_for(elements[0], name, use_label=False)
         options: list[str] = []
         option_values: list[str] = []
         option_selectors: dict[str, str] = {}
@@ -304,8 +363,12 @@ class Normalizer:
                 numeric_values.append(value)
 
         kind = QuestionKind.SINGLE if input_type == "radio" else QuestionKind.MULTI
-        if kind is QuestionKind.SINGLE and len(options) >= 3 and len(numeric_values) == len(options):
-            kind = QuestionKind.SCALE
+        if kind is QuestionKind.SINGLE and len(options) >= 3:
+            numeric_labels = sum(1 for label in options if NUMERIC_RE.match(label or ""))
+            if numeric_labels == len(options) or (
+                len(options) <= 7 and len(numeric_values) == len(options)
+            ):
+                kind = QuestionKind.SCALE
         return Question(
             id=self._question_id(frame.frame_id, name, prompt, frame.url),
             kind=kind,
@@ -326,39 +389,100 @@ class Normalizer:
 
     # ------------------------------------------------------------------ helpers
 
-    def _prompt_for(self, element: Tag, name: str) -> str:
+    def _group_key(self, element: Tag) -> str:
+        """Key that keeps the options of one question together.
+
+        Survey widgets often build their options without a ``name``
+        attribute, so the common container is used instead of the element.
+        """
+        name = element.get("name") or ""
+        if name:
+            return name
+        container = element.find_parent(attrs={"role": "listbox"})
+        if container is None:
+            container = element.find_parent("fieldset")
+        if container is None:
+            container = element.parent
+        signature = ""
+        if container is not None:
+            signature = container.get("id") or " ".join(container.get("class") or [])
+        if signature:
+            return f"__grp__{signature}"
+        return f"__id__{element.get('id') or id(element)}"
+
+    def _document(self, element: Tag) -> Tag:
+        root = element.find_parent("html")
+        return root if root is not None else element
+
+    def _heading_text(self, element: Tag) -> str:
+        """Text of the title of the question that contains the control."""
+        node = element.parent
+        for _ in range(12):
+            if node is None:
+                break
+            for selector in ("[psquestiontitle]", "[role=heading]", "legend", "h1", "h2", "h3"):
+                found = (
+                    node.select_one(selector)
+                    if selector.startswith("[")
+                    else node.find(selector)
+                )
+                if found is None:
+                    continue
+                text = _clean(found.get_text(" ", strip=True))
+                if text:
+                    return text
+            node = node.parent
+        return ""
+
+    def _prompt_for(self, element: Tag, name: str, use_label: bool = True) -> str:
         explicit = element.get("data-question-text") or element.get("data-ys-text")
         if explicit:
-            return _clean(explicit)
+            return _clean_prompt(explicit)
         legend = element.find_parent("fieldset")
         if legend is not None:
             tag = legend.find("legend")
             if tag is not None:
-                text = _clean(tag.get_text(" ", strip=True))
+                text = _clean_prompt(tag.get_text(" ", strip=True))
                 if text:
                     return text
         for container in element.find_parents(attrs={"data-question": True}):
-            text = _clean(container.get("data-question"))
+            text = _clean_prompt(container.get("data-question"))
             if text:
                 return text
-        text = self._label_text_for(element)
-        if text:
-            return text
+        if use_label:
+            text = self._label_text_for(element)
+            if text:
+                return _clean_prompt(text)
+        labelledby = element.get("aria-labelledby")
+        if labelledby:
+            root = element.find_parent("html") or element
+            parts = []
+            for token in labelledby.split():
+                node = root.find(id=token)
+                if node is None:
+                    continue
+                label = _clean(node.get_text(" ", strip=True))
+                if label:
+                    parts.append(label)
+            if parts:
+                return _clean_prompt(" ".join(parts))
         aria = element.get("aria-label")
         if aria:
-            return _clean(aria)
+            return _clean_prompt(aria)
+        heading = self._heading_text(element)
+        if heading:
+            return _clean_prompt(heading)
         placeholder = element.get("placeholder")
         if placeholder:
-            return _clean(placeholder)
+            return _clean_prompt(placeholder)
         if name:
-            return _clean(name.replace("_", " ").replace("-", " "))
+            return _clean_prompt(name.replace("_", " ").replace("-", " "))
         return "pregunta"
 
     def _label_text_for(self, element: Tag) -> str:
         element_id = element.get("id")
         if element_id:
-            label = element.find_parent("form")
-            scope = label if label is not None else element
+            scope = self._document(element)
             found = scope.find("label", attrs={"for": element_id})
             if found is not None:
                 text = _clean(found.get_text(" ", strip=True))
@@ -374,7 +498,7 @@ class Normalizer:
     def _option_label(self, element: Tag) -> str:
         element_id = element.get("id")
         if element_id:
-            scope = element.find_parent("form") or element
+            scope = self._document(element)
             found = scope.find("label", attrs={"for": element_id})
             if found is not None:
                 text = _clean(found.get_text(" ", strip=True))
@@ -409,7 +533,7 @@ class Normalizer:
             return f'#{_escape_attr(element_id)}'
         if name:
             return f'[name="{_escape_attr(name)}"]'
-        return "input"
+        return self._bare_selector(first)
 
     def _control_selector(self, element: Tag, name: str, value: str | None = None) -> str:
         ys_id = element.get("data-ys-id")
@@ -426,7 +550,23 @@ class Normalizer:
             if raw_value is not None:
                 return f'{base}[value="{_escape_attr(raw_value)}"]'
             return base
-        return "input"
+        return self._bare_selector(element)
+
+    def _bare_selector(self, element: Tag) -> str:
+        """Selector of a control without id or name.
+
+        A bare tag would match the first control of the page, so the type or
+        the accessible name is used to narrow it down.
+        """
+        tag = element.name.lower()
+        input_type = (element.get("type") or "").lower()
+        if tag == "input" and input_type:
+            return f'input[type="{_escape_attr(input_type)}"]'
+        for attribute in ("aria-labelledby", "aria-label", "placeholder"):
+            raw = element.get(attribute)
+            if raw:
+                return f'{tag}[{attribute}="{_escape_attr(raw)}"]'
+        return tag
 
     def _question_id(self, frame_id: str, name: str, prompt: str, url: str = "") -> str:
         digest = hashlib.sha1(

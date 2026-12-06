@@ -17,10 +17,12 @@ The grid view uses the same data on `a.insurvey` elements.
 from __future__ import annotations
 
 import asyncio
+import base64
 import re
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
+from urllib.parse import unquote
 
 PANEL_URL = "https://www.ysense.com/surveys"
 LOGIN_URL = "https://www.ysense.com/login"
@@ -74,7 +76,9 @@ EXTRACT_SCRIPT = """
     let href = raw;
     try { href = new URL(raw, location.href).href; } catch (e) { href = raw; }
     const id = el.getAttribute('data-survey_id')
-      || (anchor && anchor.getAttribute('data-survey_id')) || '';
+      || el.getAttribute('data-surveyid')
+      || (anchor && (anchor.getAttribute('data-survey_id')
+        || anchor.getAttribute('data-surveyid'))) || '';
     const key = id || href;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -88,7 +92,7 @@ EXTRACT_SCRIPT = """
       title: pick('.project') || pick('.router-name') || whole[0] || '',
       provider: pick('td.provider1') || pick('.provider2') || pick('.router-name') || '',
       reward: pick('.reward') || pick('.survey-button')
-        || el.getAttribute('data-survey_reward') || '',
+        || el.getAttribute('data-survey_reward') || el.getAttribute('data-payout') || '',
       loi: pick('.surveyLoiColumn') || el.getAttribute('data-survey_loi') || '',
       url: href,
       survey_id: id
@@ -97,6 +101,29 @@ EXTRACT_SCRIPT = """
   return out;
 }
 """
+
+
+def provider_url(url: str) -> str:
+    """Direct provider link carried by the tile URL (base64 in ``slink``).
+
+    ySense shows a "we found a better survey" modal instead of forwarding the
+    member to the provider, so the panel link is decoded to reach the survey
+    the member actually picked.
+    """
+    query = url.partition("?")[2]
+    for chunk in query.split("&"):
+        key, _, value = chunk.partition("=")
+        if key.strip().lower() != "slink" or not value:
+            continue
+        raw = unquote(value)
+        padded = raw + "=" * (-len(raw) % 4)
+        try:
+            decoded = base64.urlsafe_b64decode(padded).decode("utf-8", "replace")
+        except Exception:
+            continue
+        if decoded.startswith("http"):
+            return decoded
+    return ""
 
 
 def _parse_reward(text: str) -> float:
@@ -228,11 +255,17 @@ class YSensePanel:
     # ------------------------------------------------------------------ open
 
     async def open_survey(self, survey: PanelSurvey) -> Any:
-        """Open the survey and return the page that shows it."""
+        """Open the survey and return the page that shows it.
+
+        ySense intercepts the click on a tile and offers a different survey
+        ("we found a better survey"), so the modal is accepted when it shows
+        up: the member always answers the survey the panel hands over.
+        """
         page = self.page
+        direct = provider_url(survey.url)
+        known = set(page.context.pages)
         handle = await self._find_row(survey)
         if handle is not None:
-            known = set(page.context.pages)
             try:
                 await handle.click(timeout=6000)
             except Exception:
@@ -245,17 +278,89 @@ class YSensePanel:
                     await opened.wait_for_load_state("domcontentloaded")
                 except Exception:
                     pass
-                self.log(f"Encuesta abierta en una pestaña nueva: {survey.label}")
-                return opened
+                await opened.wait_for_timeout(2500)
+                if not self._left_panel(opened.url):
+                    self.log(f"Encuesta abierta en una pestaña nueva: {survey.label}")
+                    return opened
+                try:
+                    await opened.close()
+                except Exception:
+                    pass
             if not self._left_panel(page.url):
                 self.log(f"Encuesta abierta: {survey.label}")
                 return page
+
+        if await self._accept_recommendation(page):
+            fresh = [p for p in page.context.pages if p not in known]
+            await page.wait_for_timeout(2500)
+            fresh = [p for p in page.context.pages if p not in known]
+            if fresh:
+                opened = fresh[-1]
+                try:
+                    await opened.wait_for_load_state("domcontentloaded")
+                except Exception:
+                    pass
+                await opened.wait_for_timeout(2500)
+                if not self._left_panel(opened.url):
+                    self.log(f"Encuesta abierta por el panel: {survey.label}")
+                    return opened
+                try:
+                    await opened.close()
+                except Exception:
+                    pass
+            if not self._left_panel(page.url):
+                self.log(f"Encuesta abierta por el panel: {survey.label}")
+                return page
+
+        # The panel keeps the member on its own page, so the provider link
+        # carried by the tile is used directly.
+        if direct:
+            if await self._goto(page, direct):
+                await self._settle(2000)
+                if not self._left_panel(page.url):
+                    self.log(f"Encuesta abierta por enlace del proveedor: {survey.label}")
+                    return page
+
         if not survey.url:
             self.log(f"No se encontró la fila de «{survey.label}» y no hay enlace directo.")
             return page
-        await page.goto(survey.url, wait_until="domcontentloaded")
-        self.log(f"Encuesta abierta por enlace directo: {survey.label}")
+        if await self._goto(page, survey.url):
+            self.log(f"Encuesta abierta por enlace directo: {survey.label}")
+        else:
+            self.log(f"No se pudo abrir «{survey.label}».")
         return page
+
+    async def _goto(self, page: Any, url: str) -> bool:
+        """Navigate, tolerating the cancellations that click-trackers cause."""
+        try:
+            await page.goto(url, wait_until="domcontentloaded")
+            return True
+        except Exception:
+            try:
+                await page.wait_for_timeout(1500)
+            except Exception:
+                pass
+            return not self._left_panel(page.url)
+
+    async def _accept_recommendation(self, page: Any) -> bool:
+        """Accept the survey the panel offers in place of the chosen one."""
+        for frame in list(page.frames):
+            for selector in (
+                "button:has-text('Start survey')",
+                "a:has-text('Start survey')",
+            ):
+                try:
+                    locator = frame.locator(selector).first
+                    if await locator.count() == 0:
+                        continue
+                    if not await locator.is_visible():
+                        continue
+                    await locator.click(timeout=4000)
+                    self.log("Se acepta la encuesta que ofrece el panel.")
+                    return True
+                except Exception:
+                    continue
+        return False
 
     async def _find_row(self, survey: PanelSurvey) -> Any:
         """Locate the exact row of a survey, or nothing.
@@ -271,6 +376,9 @@ class YSensePanel:
             f'tr.survey-link[data-survey_id="{survey.survey_id}"]',
             f'a.insurvey[data-survey_id="{survey.survey_id}"]',
             f'a[data-survey_id="{survey.survey_id}"]',
+            f'a[data-surveyid="{survey.survey_id}"]',
+            f'[data-surveyid="{survey.survey_id}"] a[href]',
+            f'[data-survey_id="{survey.survey_id}"]',
         )
         for selector in selectors:
             try:
@@ -282,8 +390,9 @@ class YSensePanel:
         return None
 
     def _left_panel(self, url: str) -> bool:
-        target = self.panel_url.rstrip("/")
-        current = (url or "").rstrip("/")
+        """True when the browser is still showing the member panel."""
+        current = (url or "").split("?")[0].split("#")[0].rstrip("/")
+        target = self.panel_url.split("?")[0].rstrip("/")
         return current == target or current.startswith(target + "/")
 
     async def _settle(self, ms: int = 1500) -> None:

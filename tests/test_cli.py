@@ -43,6 +43,9 @@ async def test_cli_answers_a_survey_and_reports_the_status(site, tmp_path: Path)
         max_pages=10,
         headless=True,
         no_llm=True,
+        panel=False,
+        criterion="reward",
+        max_surveys=3,
     )
     config = BrowserConfig(user_data_dir=tmp_path / "profile", headless=True)
 

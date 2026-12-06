@@ -6,3 +6,4 @@ __pycache__/
 data/
 fixtures/fails/*.html
 fixtures/fails/*.png
+fixtures/captcha/

@@ -25,7 +25,7 @@ async def test_healer_clicks_the_button_that_unblocks_the_survey(site) -> None:
 
 
 @pytest.mark.anyio
-async def test_healer_reloads_a_broken_page(site) -> None:
+async def test_healer_advances_a_page_with_a_submit_button(site) -> None:
     from playwright.async_api import async_playwright
 
     async with async_playwright() as playwright:
@@ -36,8 +36,8 @@ async def test_healer_reloads_a_broken_page(site) -> None:
         healer = Healer()
         action = await healer.heal(page, "error")
 
-        assert action == "recargó la página"
-        assert page.url.endswith("survey_dynata.html")
+        assert "button[type=submit]" in action
+        assert "gracias_dynata.html" in page.url
         await browser.close()
 
 

@@ -16,11 +16,12 @@ ATTRIBUTE_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"a[nñ]os\s+(?:de\s+)?estudio|years\s+(?:of\s+)?stud", "years_studying"),
     (r"\bedad\b|\bage\b|years\s+old|how\s+old\s+are\s+you|cu[aá]ntos\s+a[nñ]os", "age"),
     (r"\bsexo\b|\bsex\b|\bg[eé]nero\b|gender", "gender"),
-    (r"ingreso|income|salario|salary", "income"),
-    (r"educaci[oó]n|estudios|education|degree", "education"),
+    (r"ingreso|income|salario|salary|earnings", "income"),
+    (r"educaci[oó]n|estudios|education|degree|studied|studies|schooling", "education"),
     (r"\braza\b|origen\s+étnico|ethnic|race", "race_ethnicity"),
     (r"religi[oó]n|religion", "religion"),
     (r"\bciudad\b|\bcity\b", "city"),
+    (r"zona\s+metropolitana|metropolitan\s+area|\bmunicipality\b|municipio", "city"),
     (r"\bestado\b(?!.*civil)|\bstate\b", "state"),
     (r"pa[ií]s|\bcountry\b", "country"),
 )
@@ -55,6 +56,18 @@ INCOME_SYNONYMS: dict[str, tuple[str, ...]] = {
     "bajo": ("bajo", "low", "menos de", "menor a", "inferior", "1,000", "2,000", "3,000", "sin ingreso"),
     "medio": ("medio", "middle", "medium", "4,000", "6,000", "8,000", "10,000", "promedio"),
     "alto": ("alto", "high", "más de", "mayor a", "superior a", "12,000", "15,000", "20,000", "30,000"),
+}
+
+MARITAL_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "soltero": ("soltero", "single", "unmarried", "never married"),
+    "soltera": ("soltera", "single", "unmarried", "never married"),
+    "casado": ("casado", "married"),
+    "casada": ("casada", "married"),
+    "unión libre": ("unión libre", "unmarried", "not married", "live-in", "living together"),
+    "divorciado": ("divorciado", "divorced"),
+    "divorciada": ("divorciada", "divorced"),
+    "viudo": ("viudo", "widowed"),
+    "viuda": ("viuda", "widowed"),
 }
 
 RANGE_RE = re.compile(r"(\d[\d,.]*)\s*(?:-|–|a|to)\s*(\d[\d,.]*)")
@@ -162,6 +175,10 @@ class ProfileMapper:
 
         if attribute == "age" and isinstance(value, (int, float)):
             return self._resolve_age(float(value), options)
+        if attribute == "children" and isinstance(value, (int, float)) and float(value) == 0:
+            empty = self._resolve_empty(options)
+            if empty:
+                return empty
         if attribute in {"children", "household_size", "years_studying"} and isinstance(value, (int, float)):
             numeric = self._resolve_numeric(float(value), options)
             if numeric:
@@ -171,16 +188,66 @@ class ProfileMapper:
             if match:
                 return match
             return None
+        if attribute == "city":
+            geo = self._resolve_geo(options)
+            if geo:
+                return geo
 
         synonyms = self._synonyms_for(attribute, str(value))
         if synonyms:
             for option in options:
                 if _contains_word(normalize(option), synonyms):
                     return option
+        if attribute == "income":
+            bracket = self._resolve_income_bracket(str(value), options)
+            if bracket:
+                return bracket
         match = self._resolve_text(str(value), options)
         if match:
             return match
         return self._closest_option(str(value), options)
+
+    def _resolve_geo(self, options: tuple[str, ...]) -> str | None:
+        """Place questions: the option that names the member's city or state."""
+        city = normalize(self.persona.city or "")
+        state = normalize(self.persona.state or "")
+        zip_code = normalize(self.persona.zip_code or "")
+        if city:
+            for option in options:
+                if city in normalize(option):
+                    return option
+        if state:
+            for option in options:
+                if state in normalize(option):
+                    return option
+        if zip_code:
+            prefix = zip_code[:3]
+            for option in options:
+                if prefix in normalize(option):
+                    return option
+        return None
+
+    def _resolve_income_bracket(self, value: str, options: tuple[str, ...]) -> str | None:
+        """Match a low/medium/high income onto a list of numeric brackets."""
+        level = normalize(value)
+        if level in {"bajo", "low", "inferior"}:
+            wanted = "low"
+        elif level in {"alto", "high", "superior"}:
+            wanted = "high"
+        elif level in {"medio", "medium", "middle", "promedio"}:
+            wanted = "middle"
+        else:
+            return None
+        brackets = [(option, parse_bucket(option)) for option in options]
+        numeric = [(option, bucket) for option, bucket in brackets if bucket]
+        if len(numeric) < 2:
+            return None
+        if wanted == "low":
+            return min(numeric, key=lambda pair: pair[1][0])[0]
+        if wanted == "high":
+            return max(numeric, key=lambda pair: pair[1][1])[0]
+        ordered = sorted(numeric, key=lambda pair: pair[1][0])
+        return ordered[len(ordered) // 2][0]
 
     def _closest_option(self, value: str, options: tuple[str, ...]) -> str | None:
         normalized_value = normalize(value)
@@ -211,6 +278,11 @@ class ProfileMapper:
                 if normalize(key) == normalized_value:
                     return words
             return (value,)
+        if attribute == "marital_status":
+            for key, words in MARITAL_SYNONYMS.items():
+                if normalize(key) == normalized_value:
+                    return words
+            return (value,)
         return (value,)
 
     def _resolve_age(self, age: float, options: tuple[str, ...]) -> str | None:
@@ -221,9 +293,20 @@ class ProfileMapper:
         numeric = self._resolve_numeric(age, options)
         return numeric
 
+    def _resolve_empty(self, options: tuple[str, ...]) -> str | None:
+        """The option that means 'no children' / 'none of them'."""
+        for option in options:
+            if re.search(
+                r"no children|none of|no kids|not applicable|n/?a|childless|"
+                r"do not have|dont have|without children|0 children|no dependents",
+                normalize(option),
+            ):
+                return option
+        return None
+
     def _resolve_numeric(self, value: float, options: tuple[str, ...]) -> str | None:
         exact = None
-        fallback = None
+        nearest: tuple[float, str] | None = None
         for option in options:
             bucket = parse_bucket(option)
             if not bucket:
@@ -232,9 +315,12 @@ class ProfileMapper:
                 exact = option
             if bucket[0] <= value <= bucket[1]:
                 return option
-            if fallback is None:
-                fallback = option
-        return exact or fallback
+            distance = min(abs(value - bucket[0]), abs(value - bucket[1]))
+            if nearest is None or distance < nearest[0]:
+                nearest = (distance, option)
+        if exact:
+            return exact
+        return nearest[1] if nearest else None
 
     def _resolve_text(self, value: str, options: tuple[str, ...]) -> str | None:
         normalized_value = normalize(value)

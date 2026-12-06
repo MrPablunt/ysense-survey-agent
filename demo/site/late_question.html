@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Encuesta que tarda en cargar</title>
+</head>
+<body>
+  <!--
+    El formulario aparece varios segundos después de cargar la página, como
+    en los cuestionarios que se montan con JavaScript. Antes de este caso el
+    agente tomaba la pantalla de texto como una encuesta sin preguntas y
+    terminaba con un error sin responder nada.
+  -->
+  <div id="app">
+    <p>Este cuestionario prepara sus preguntas en unos segundos. Espera un momento, por favor.</p>
+  </div>
+
+  <script>
+    const DELAY = 8000;
+
+    function renderQuestion() {
+      const app = document.getElementById("app");
+      app.innerHTML =
+        "<h2>¿Qué mejorarías de la experiencia de tomar encuestas en línea?</h2>" +
+        "<textarea id='respuesta' name='respuesta' rows='4' placeholder='Escribe tu respuesta'></textarea>" +
+        "<button type='button' id='continuar' disabled>Continuar</button>";
+
+      const area = document.getElementById("respuesta");
+      const button = document.getElementById("continuar");
+      area.addEventListener("input", function () {
+        button.disabled = area.value.trim() === "";
+      });
+      button.addEventListener("click", function () {
+        if (area.value.trim() === "") return;
+        app.innerHTML = "<h1>Gracias por participar</h1>";
+      });
+    }
+
+    setTimeout(renderQuestion, DELAY);
+  </script>
+</body>
+</html>

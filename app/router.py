@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-from app.llm import LLMClient, NullLLM, build_open_text_prompt
+from app.llm import LLMClient, NullLLM, build_choice_prompt, build_open_text_prompt
 from app.models import Answer, Lane, Question, QuestionKind
 from app.persona import Persona
 from app.profile import DEMOGRAPHIC_ATTRIBUTES, ProfileMapper, detect_attribute, normalize
@@ -82,7 +82,57 @@ RULES: tuple[Rule, ...] = (
         pattern=r"interes|interested|curiosidad|me gustar[ií]a",
         resolver="agree",
     ),
+    Rule(
+        name="calidad_encuesta",
+        pattern=r"calidad|quality|leg[ií]tim|confiable|honest|engaño|scam|suspicious|estafa",
+        resolver="quality_ok",
+    ),
 )
+
+
+MIN_OPEN_TEXT_WORDS = 5
+
+RED_FLAG_RE = re.compile(
+    r"\bbait\b|suspicious|scam|fraud|spam|estafa|sospechos|engaño|"
+    r"poor\s+quality|low\s+quality|baja\s+calidad|mala\s+calidad|not\s+legit",
+    re.I,
+)
+
+OPEN_TEXT_TEMPLATES: dict[str, tuple[str, ...]] = {
+    "es": (
+        "Me gusta participar en estas encuestas porque me permite opinar sobre productos y servicios que uso a diario.",
+        "Prefiero responder con honestidad, y estos cuestionarios me dan el espacio para explicar mi experiencia.",
+        "Considero que mi opinión puede ayudar a mejorar el producto, así que contesto con calma y detalle.",
+        "Normalmente leo las preguntas con atención y escribo lo que realmente pienso, sin respuestas a la ligera.",
+    ),
+    "en": (
+        "I enjoy taking these surveys because they let me share my opinion on products and services I use every day.",
+        "I prefer to answer honestly, and these questionnaires give me room to explain my own experience.",
+        "I think my opinion can help improve the product, so I answer calmly and with some detail.",
+        "I usually read the questions carefully and write what I really think instead of a quick answer.",
+    ),
+    "pt": (
+        "Gosto de participar destas pesquisas porque me permitem opinar sobre produtos e serviços que uso todos os dias.",
+        "Prefiro responder com honestidade, e estes questionários me dão espaço para explicar a minha experiência.",
+        "Acho que a minha opinião pode ajudar a melhorar o produto, por isso respondo com calma e algum detalhe.",
+        "Normalmente leio as perguntas com atenção e escrevo o que realmente penso, sem respostas apressadas.",
+    ),
+    "fr": (
+        "J'aime participer à ces sondages car ils me permettent d'exprimer mon avis sur les produits et services que j'utilise chaque jour.",
+        "Je préfère répondre honnêtement, et ces questionnaires me donnent la place d'expliquer mon expérience.",
+        "Je pense que mon avis peut aider à améliorer le produit, donc je réponds calmement et avec un peu de détail.",
+        "J'ai l'habitude de lire les questions attentivement et d'écrire ce que je pense vraiment, sans réponse expéditive.",
+    ),
+}
+
+INTEREST_SENTENCES: dict[str, str] = {
+    "es": "En mi tiempo libre meculo con {interest}.",
+    "en": "In my free time I get into {interest}.",
+    "pt": "No meu tempo livre me dedico a {interest}.",
+    "fr": "Dans mon temps libre, je m'intéresse à {interest}.",
+}
+
+FALLBACK_OPEN_TEXT = {lang: texts[0] for lang, texts in OPEN_TEXT_TEMPLATES.items()}
 
 
 class Router:
@@ -101,6 +151,7 @@ class Router:
         self.llm = llm or NullLLM()
         self.rules = tuple(rules)
         self.mapper = ProfileMapper(persona)
+        self.last_llm_error = ""
 
     async def route(self, question: Question) -> Answer:
         if question.is_demographic:
@@ -122,7 +173,37 @@ class Router:
         profile_answer = self._profile_lane(question, allow_missing=True)
         if profile_answer is not None:
             return profile_answer
-        return self._rules_lane(question)
+        rules_answer = self._rules_lane(question)
+        if rules_answer.note == "fallback determinista" and question.options:
+            choice_answer = await self._llm_option_lane(question)
+            if choice_answer is not None:
+                return choice_answer
+        return rules_answer
+
+    async def _llm_option_lane(self, question: Question) -> Answer | None:
+        """Let the model pick the option(s) when no deterministic rule applies."""
+        if question.kind is QuestionKind.TEXT or not question.options:
+            return None
+        summary = ", ".join(self.persona.non_demographic_values().get("interests", ()))
+        prompt = build_choice_prompt(
+            question.prompt,
+            list(question.options),
+            summary,
+            question.language,
+            multiple=question.kind is QuestionKind.MULTI,
+        )
+        raw = await self._ask_llm(prompt, temperature=0.3, max_tokens=40)
+        picked = _match_labels(raw, question.options)
+        if not picked:
+            return None
+        value: Any = picked if question.kind is QuestionKind.MULTI else picked[0]
+        return Answer(
+            question_id=question.id,
+            value=value,
+            lane=Lane.LLM,
+            confidence=0.6,
+            note="opcion_llm",
+        )
 
     # ---------------------------------------------------------------- lane 1
 
@@ -211,6 +292,8 @@ class Router:
             return self._match_option(pairs, ("no",))
         if resolver == "agree":
             return self._positive_option(pairs)
+        if resolver == "quality_ok":
+            return self._quality_option(pairs)
         return None
 
     def _option_pairs(self, question: Question) -> list[tuple[str, str]]:
@@ -262,6 +345,28 @@ class Router:
             pairs, ("2", "dos", "2 veces", "twice")
         )
 
+    def _quality_option(self, pairs: list[tuple[str, str]]) -> str | None:
+        """The honest option of a quality check: never a red flag."""
+        positive = self._match_option(
+            pairs,
+            (
+                "legit",
+                "good",
+                "honest",
+                "reliable",
+                "real",
+                "confiable",
+                "buena",
+                "legitimo",
+                "excelente",
+                "excelente",
+            ),
+        )
+        if positive:
+            return positive
+        safe = [pair for pair in pairs if not RED_FLAG_RE.search(f"{pair[0]} {pair[1]}")]
+        return safe[0][0] if safe else None
+
     def _match_option(self, pairs: list[tuple[str, str]], needles: Sequence[str]) -> str | None:
         for label, value in pairs:
             haystack = normalize(f"{label} {value}")
@@ -277,11 +382,17 @@ class Router:
             # A required question can never be left blank.
             return question.options[0] if question.options else ""
         if question.options:
+            safe = [
+                option
+                for option in question.options
+                if not RED_FLAG_RE.search(option or "")
+            ]
+            pool = safe or list(question.options)
             digest = hashlib.sha256(
                 f"{self.persona.fingerprint()}|{question.id}".encode("utf-8")
             ).digest()
-            index = digest[0] % len(question.options)
-            return question.options[index]
+            index = digest[0] % len(pool)
+            return pool[index]
         return ""
 
     # ---------------------------------------------------------------- lane 3
@@ -289,32 +400,76 @@ class Router:
     async def _llm_lane(self, question: Question) -> Answer:
         summary = ", ".join(self.persona.non_demographic_values().get("interests", ()))
         prompt = build_open_text_prompt(question.prompt, summary, question.language)
-        try:
-            raw = await self.llm.complete(prompt, temperature=0.7, max_tokens=160)
-        except Exception as exc:  # network/model failures must not kill the run
-            return Answer(
-                question_id=question.id,
-                value="",
-                lane=Lane.LLM,
-                confidence=0.0,
-                note=f"llm_error:{exc}",
-            )
+        raw = await self._ask_llm(prompt)
         text = _shorten(raw, question.language)
+        note = "llm"
+
+        if text and len(text.split()) < MIN_OPEN_TEXT_WORDS:
+            retry = build_open_text_prompt(
+                question.prompt,
+                summary,
+                question.language,
+                minimum_words=MIN_OPEN_TEXT_WORDS + 3,
+            )
+            retry_text = _shorten(await self._ask_llm(retry), question.language)
+            if len(retry_text.split()) >= MIN_OPEN_TEXT_WORDS:
+                text = retry_text
+                note = "llm_retry"
+
         if not text:
             return Answer(
                 question_id=question.id,
-                value="",
+                value=_fallback_open_text(
+                    question.language,
+                    question.prompt,
+                    self.persona.non_demographic_values().get("interests", ()),
+                ),
                 lane=Lane.LLM,
-                confidence=0.0,
-                note="llm_empty",
+                confidence=0.2,
+                note="texto_respaldo",
             )
         return Answer(
             question_id=question.id,
             value=text,
             lane=Lane.LLM,
             confidence=0.6,
-            note="llm",
+            note=note,
         )
+
+    async def _ask_llm(self, prompt: str, temperature: float = 0.7, max_tokens: int = 160) -> str:
+        try:
+            return await self.llm.complete(prompt, temperature=temperature, max_tokens=max_tokens)
+        except Exception as exc:  # network/model failures must not kill the run
+            self.last_llm_error = f"llm_error:{exc}"
+            return ""
+
+
+def _match_labels(raw: str, options: list[str]) -> list[str]:
+    """Options that the model actually named, in the order of the answer."""
+    text = normalize(raw or "")
+    if not text:
+        return []
+    picked: list[str] = []
+    for option in options:
+        key = normalize(option)
+        if key and key in text:
+            picked.append(option)
+    return picked
+
+
+def _fallback_open_text(
+    language: str,
+    question_prompt: str = "",
+    interests: Sequence[str] = (),
+) -> str:
+    """Answer used when the model is unreachable; providers require real text."""
+    templates = OPEN_TEXT_TEMPLATES.get(language, OPEN_TEXT_TEMPLATES["en"])
+    digest = hashlib.sha256((question_prompt or language).encode("utf-8")).digest()
+    text = templates[digest[0] % len(templates)]
+    if interests:
+        pattern = INTEREST_SENTENCES.get(language, INTEREST_SENTENCES["en"])
+        text = f"{text} {pattern.format(interest=interests[digest[1] % len(interests)])}"
+    return text
 
 
 def _numeric_value(option: str) -> float | None:

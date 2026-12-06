@@ -33,7 +33,7 @@ class OpenAICompatLLM:
     def from_env(cls) -> "OpenAICompatLLM":
         return cls(
             base_url=os.environ.get("YSENSE_LLM_BASE_URL", "http://localhost:11434/v1"),
-            model=os.environ.get("YSENSE_LLM_MODEL", "qwen2.5:7b"),
+            model=os.environ.get("YSENSE_LLM_MODEL", "qwen2.5:3b"),
             api_key=os.environ.get("YSENSE_LLM_API_KEY"),
         )
 
@@ -86,13 +86,40 @@ def build_open_text_prompt(
     question_prompt: str,
     persona_summary: str,
     language: str,
+    minimum_words: int = 8,
 ) -> str:
     lang = language_name(language)
     return (
         f"Encuesta abierta. Pregunta: {question_prompt}\n"
         f"Idioma de la encuesta: {lang}. "
-        f"Responde en {lang}, en 1-2 frases cortas, como una persona real. "
+        f"Responde en {lang}, en 1-2 frases cortas de al menos {minimum_words} palabras, "
+        f"como una persona real. "
         f"No inventes ni menciones datos demográficos del panelista.\n"
         f"Perfil de referencia (solo estilo, no datos demográficos): {persona_summary}\n"
         f"Respuesta:"
+    )
+
+
+def build_choice_prompt(
+    question_prompt: str,
+    options: list[str],
+    persona_summary: str,
+    language: str,
+    multiple: bool = False,
+) -> str:
+    """Ask the model to pick the option(s) a real panelist would choose."""
+    lang = language_name(language)
+    listed = "\n".join(f"- {option}" for option in options)
+    count = (
+        "Elige una sola opción."
+        if not multiple
+        else "Elige entre una y tres opciones."
+    )
+    return (
+        f"Encuesta de opción múltiple. Pregunta: {question_prompt}\n"
+        f"Opciones:\n{listed}\n"
+        f"{count} Responde solo con el texto exacto de la opción elegida, "
+        f"en {lang}, sin explicaciones.\n"
+        f"Perfil de referencia (solo estilo, no datos demográficos): {persona_summary}\n"
+        f"Opción:"
     )

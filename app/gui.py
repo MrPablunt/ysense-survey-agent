@@ -15,6 +15,7 @@ import tkinter as tk
 from dataclasses import asdict
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from urllib.parse import urlparse
 
 if __package__ in (None, ""):  # launched as `python app/gui.py`
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -30,6 +31,7 @@ from app.observer import Observer
 from app.persona import Persona
 from app.router import Router
 from app.store import Store
+from app.ysense import PANEL_URL
 
 PERSONA_FIELDS: tuple[tuple[str, str], ...] = (
     ("name", "Nombre"),
@@ -102,6 +104,7 @@ class SurveyApp:
         self.running = False
         self.llm_base = ""
         self.user_ack = threading.Event()
+        self.stop_event = threading.Event()
 
         self._build_styles()
         self._build_widgets()
@@ -288,7 +291,7 @@ class SurveyApp:
         ttk.Entry(model_tab, textvariable=self.llm_base_var).pack(fill="x", pady=(2, 8))
 
         ttk.Label(model_tab, text="Modelo").pack(anchor="w")
-        self.llm_model_var = _string_var(value="qwen2.5:7b")
+        self.llm_model_var = _string_var(value="qwen2.5:3b")
         ttk.Entry(model_tab, textvariable=self.llm_model_var).pack(fill="x", pady=(2, 8))
 
         ttk.Label(model_tab, text="API key (opcional)").pack(anchor="w")
@@ -410,7 +413,7 @@ class SurveyApp:
         if base:
             llm = OpenAICompatLLM(
                 base_url=base,
-                model=self.llm_model_var.get().strip() or "qwen2.5:7b",
+                model=self.llm_model_var.get().strip() or "qwen2.5:3b",
                 api_key=self.llm_key_var.get().strip() or None,
             )
 
@@ -429,6 +432,9 @@ class SurveyApp:
             executor=Executor(pacing),
             payout=self._safe_float(self.payout_var.get()),
             on_event=self._on_agent_event,
+            should_stop=self.stop_event.is_set,
+            panel_host=urlparse(PANEL_URL).netloc.lower(),
+            healer=Healer(log=self._panel_log, prompt=self._ask_user),
         )
 
     def _start(self) -> None:
@@ -442,6 +448,7 @@ class SurveyApp:
         agent = self._make_agent()
 
         self.running = True
+        self.stop_event.clear()
         self.run_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
         self.progress.start(12)
@@ -498,6 +505,7 @@ class SurveyApp:
 
     def _begin_run(self) -> None:
         self.running = True
+        self.stop_event.clear()
         self.run_button.configure(state="disabled")
         self.panel_button.configure(state="disabled")
         self.panel_run_button.configure(state="disabled")
@@ -598,6 +606,9 @@ class SurveyApp:
 
             tried: set[str] = set()
             while target is not None:
+                if self.stop_event.is_set():
+                    self.events.put(("log", ("Detenido por el usuario.", "muted")))
+                    return
                 self.events.put(("log", (f"Encuesta elegida: {target.label}", "head")))
                 survey_page = await panel.open_survey(target)
                 result = await agent.run(
@@ -742,6 +753,8 @@ class SurveyApp:
                 elif kind == "event":
                     event_kind, event_payload = payload  # type: ignore[misc]
                     self._handle_event(str(event_kind), event_payload)
+                elif kind == "login":
+                    self._handle_event("login", payload)
                 elif kind == "result":
                     self._show_result(payload)
                 elif kind == "done":
@@ -778,6 +791,7 @@ class SurveyApp:
 
     def _stop(self) -> None:
         self.status_var.set("Deteniendo…")
+        self.stop_event.set()
         self.running = False
         self.progress.stop()
         self.run_button.configure(state="normal")

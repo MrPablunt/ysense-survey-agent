@@ -20,6 +20,10 @@ COMPLETE_PATTERNS = (
     r"you have already completed",
     r"ya completaste (?:esta|la|el) encuesta",
     r"ya complet[oó] (?:esta|la|el) encuesta",
+    r"you (?:have )?completed (?:the|this) survey",
+    r"survey (?:is |has been )?complete",
+    r"gracias por (?:su|tu) tiempo",
+    r"thank you for your (?:time|responses|participation)",
 )
 
 SCREEN_OUT_PATTERNS = (

@@ -101,13 +101,13 @@ class Observer:
     """Captures DOM snapshots (including nested iframes) and failure artifacts."""
 
     TAG_SCRIPT = """
-    () => {
+    (prefix) => {
       window.__ysCounter = window.__ysCounter || 0;
       const nodes = document.querySelectorAll('input, select, textarea');
       let rendered = 0;
       for (const node of nodes) {
         if (!node.getAttribute('data-ys-id')) {
-          node.setAttribute('data-ys-id', 'ys-' + (window.__ysCounter++));
+          node.setAttribute('data-ys-id', prefix + '-ys-' + (window.__ysCounter++));
         }
         if (node.getAttribute('type') === 'hidden') continue;
         if (node.getClientRects().length > 0) {
@@ -129,7 +129,7 @@ class Observer:
         frames: list[FrameSnapshot] = []
         for index, frame in enumerate(page.frames):
             try:
-                await frame.evaluate(self.TAG_SCRIPT)
+                await frame.evaluate(self.TAG_SCRIPT, f"f{index}")
             except Exception:
                 pass
             try:
