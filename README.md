@@ -13,30 +13,36 @@ hace scroll, escribe letra por letra y pulsa el botón de enviar.
 
 ## 1. ¿Qué es y qué hace?
 
-Es una **ventana de escritorio** (como el Bloc de notas) con tres pestañas y un panel de actividad.
-Le pones el enlace de una encuesta, le dices cómo eres, y el programa abre Chrome, contesta
-pregunta por pregunta y te muestra en pantalla cada respuesta que dio y de dónde salió.
+Es una **ventana de escritorio** (como el Bloc de notas) con cuatro pestañas y un panel de actividad.
+La pestaña principal abre el **panel de ySense**, te pide iniciar sesión, te muestra las encuestas
+disponibles, elige una y la responde completa por ti. También puedes pegarle el enlace de cualquier
+otra encuesta a mano.
 
 Cada respuesta queda guardada en una base de datos en tu propia computadora, junto con el dinero
 estimado que esa encuesta paga.
 
 ### El flujo completo, paso a paso
 
-1. **Tú pones el enlace** de la encuesta (de ySense o de cualquier otra plataforma).
+1. **Tú pulsas "Abrir panel de ySense"** (o pegas el enlace de una encuesta en la pestaña 2).
 2. **El programa abre Chrome** con tu perfil guardado, para que las plataformas te reconozcan
    como la misma persona de siempre.
-3. **Lee la página** y detecta las preguntas, aunque estén dentro de *iframes* (cajas dentro de cajas).
-4. **Decide la respuesta** de cada pregunta usando tres carriles:
+3. **Te pide iniciar sesión** en la ventana de Chrome. **Tú escribes tu usuario y tu contraseña**;
+   el programa nunca los ve ni los guarda. En cuanto terminas, sigue solo.
+4. **Lee el panel** y trae la lista de encuestas disponibles: proveedor, pago y duración.
+5. **Elige una** (la de mejor pago, la más rápida, o la que tú marques en la lista).
+6. **Abre la encuesta** haciendo clic en la fila, y se encarga de la pantalla de bienvenida,
+   los consentimientos y los avisos que se ponen en medio.
+7. **Decide la respuesta** de cada pregunta usando tres carriles:
    - **Perfil** — si la pregunta es demográfica (edad, código postal, nivel educativo…), la respuesta
      sale **de tu ficha**, nunca de internet y nunca del modelo de lenguaje.
    - **Reglas** — si la pregunta tiene opciones conocidas ("¿Qué tan satisfecho está?"), se elige
      con reglas fijas y coherentes con tu ficha.
    - **Modelo de texto** — solo para preguntas abiertas ("¿Qué podríamos mejorar?"), se redacta
      una o dos frases **en el idioma de la encuesta**.
-5. **Contesta como una persona**: hace clic, espera un tiempo aleatorio, escribe letra por letra.
-6. **Envía** el formulario y detecta qué pasó: completada, sin elegibilidad, cupo lleno, error o bucle.
-7. **Guarda todo** en `data/ysense.sqlite3` y, si algo falla, guarda una foto y el HTML de la
-   página en `fixtures/fails/` para poder revisarlo.
+8. **Contesta como una persona**: hace clic, espera un tiempo aleatorio, escribe letra por letra.
+9. **Envía** el formulario y detecta qué pasó: completada, sin elegibilidad, cupo lleno, error o bucle.
+10. **Guarda todo** en `data/ysense.sqlite3` y, si algo falla, guarda una foto y el HTML de la
+    página en `fixtures/fails/` para poder revisarlo.
 
 ### ¿Se cumplió el objetivo original?
 
@@ -49,7 +55,9 @@ Sí, punto por punto. Estos eran los requisitos y así se cumplieron:
 | Hash de página para detectar bucles; abandona en la 2ª repetición | Cumple | [app/observer.py](app/observer.py) (`page_hash`), [app/agent.py](app/agent.py) |
 | Cada fallo guarda **HTML + PNG** en `fixtures/fails/` | Cumple | [app/observer.py](app/observer.py) (`capture_failure`) |
 | Respuestas abiertas en el idioma de la encuesta, 1–2 frases | Cumple | [app/router.py](app/router.py) |
-| Tests y harness de fixtures escritos primero, sin red | Cumple | `tests/`, `demo/site/` (80 pruebas en verde) |
+| Tests y harness de fixtures escritos primero, sin red | Cumple | `tests/`, `demo/site/` (91 pruebas en verde) |
+| Abrir ySense, pedir el inicio de sesión, elegir y responder una encuesta | Cumple | [app/ysense.py](app/ysense.py), [app/gui.py](app/gui.py) |
+| Detectar y autocorregir fallos del camino | Cumple | [app/healer.py](app/healer.py) |
 
 ---
 
@@ -70,7 +78,7 @@ Nada más. Ni Python, ni Node, ni cuentas de servicio.
    `C:\Agente`.
 2. **Haz doble clic en `INICIAR.bat`.**
 
-![Ventana principal, pestaña 1](docs/capturas/01-pestana-encuesta.png)
+![Ventana principal, pestaña 1](docs/capturas/01-pestana-panel.png)
 
 > Lo que verás primero: una ventana de consola que dice *"Instalando dependencias…"*.
 > Puede tardar 2–5 minutos la primera vez. Cuando termine, **la ventana de la app se abre sola**.
@@ -79,9 +87,29 @@ Nada más. Ni Python, ni Node, ni cuentas de servicio.
 Si prefieres ver el detalle de la instalación, haz doble clic en **`CONSOLA.bat`**, que instala
 y además te abre una terminal con los logs.
 
-### Paso 2 — Pestaña 1 · Encuesta
+### Paso 2 — Pestaña 1 · Panel ySense (la principal)
 
-![Pestaña 1 Encuesta](docs/capturas/01-pestana-encuesta.png)
+![Pestaña 1 Panel ySense](docs/capturas/01-pestana-panel.png)
+
+| Botón / opción | Qué hace |
+|---|---|
+| **Abrir panel de ySense** | Abre Chrome en el panel de ySense. Si no has iniciado sesión, el programa te lleva a la página de acceso y te lo pide. |
+| **Ya inicié sesión** | Lo pulsas cuando ya hayas entrado con tu usuario y tu contraseña en la ventana de Chrome. |
+| **Elegir con criterio** | *Mejor pago*, *Más rápida* o *La primera disponible*. |
+| **Si una encuesta falla, probar con la siguiente** | Si una encuesta se queda atascada o te rechaza, el programa prueba con otra de la lista sin que hagas nada. |
+| **Encuestas disponibles** | La lista real del panel: proveedor, pago y duración. Puedes seleccionar tú mismo cualquiera. |
+| **Responder la encuesta seleccionada** | Responde la fila que hayas marcado. |
+
+**Lo único que tienes que hacer tú es iniciar sesión.** El usuario y la contraseña los escribes
+tú en la ventana de Chrome; el programa no los ve, no los guarda y nunca te los pide por escrito.
+
+![Panel de ySense con la lista y la encuesta terminada](docs/capturas/02-pestana-panel-resultado.png)
+
+### Paso 3 — Pestaña 2 · Encuesta (opcional)
+
+![Pestaña 2 Encuesta](docs/capturas/03-pestana-encuesta.png)
+
+Si ya tienes el enlace de una encuesta (de ySense o de cualquier otra plataforma), lo pegas aquí.
 
 | Campo | Qué poner |
 |---|---|
@@ -90,9 +118,9 @@ y además te abre una terminal con los logs.
 | **Pago por encuesta completada (USD)** | Lo que te pagan por completarla. Opcional, solo para tus cuentas. |
 | **Sin ventana (headless)** | **Déjalo sin marcar.** Algunas plataformas detectan el navegador sin ventana y te bloquean. |
 
-### Paso 3 — Pestaña 2 · Tu ficha (la parte más importante)
+### Paso 4 — Pestaña 3 · Tu ficha (la parte más importante)
 
-![Pestaña 2 Tu ficha](docs/capturas/02-pestana-ficha.png)
+![Pestaña 3 Tu ficha](docs/capturas/04-pestana-ficha.png)
 
 Aquí escribes **cómo eres**. Esta información es la fuente de verdad de todas las respuestas
 demográficas: el programa **nunca se inventa** un dato ni le pide datos al modelo de lenguaje.
@@ -103,9 +131,9 @@ Los campos que dejes vacíos simplemente no se enviarán.
 - **Guardar ficha** — guarda tus datos en el computador para la próxima vez.
 - **Cargar ficha…** — recupera la que guardaste.
 
-### Paso 4 — Pestaña 3 · Modelo de texto (opcional)
+### Paso 5 — Pestaña 4 · Modelo de texto (opcional)
 
-![Pestaña 3 Modelo de texto](docs/capturas/03-pestana-modelo.png)
+![Pestaña 4 Modelo de texto](docs/capturas/05-pestana-modelo.png)
 
 Solo se usa para redactar **preguntas abiertas**. Es cualquier servicio compatible con OpenAI
 (OpenAI, Ollama, LM Studio, Together, OpenRouter…):
@@ -121,18 +149,24 @@ Solo se usa para redactar **preguntas abiertas**. Es cualquier servicio compatib
 > y las demográficas se contestan con tu ficha. La app te avisa en el registro si el modelo no
 > responde, antes de empezar.
 
-### Paso 5 — Ejecutar
+### Paso 6 — Ejecutar
 
-Pulsa **"Responder encuesta"** (abajo a la derecha). Se abrirá Chrome y verás el trabajo en vivo:
+Desde la pestaña del panel, con **"Abrir panel de ySense"** o **"Responder la encuesta
+seleccionada"**. Se abrirá Chrome y verás el trabajo en vivo:
 
-![Ejecución en vivo](docs/capturas/04-ejecucion.png)
+![Ejecución en vivo](docs/capturas/06-ejecucion.png)
 
 - **Actividad en vivo**: te dice qué está haciendo en cada momento.
 - **Detener**: corta la corrida en cualquier instante.
 
-### Paso 6 — El resultado
+Si el flujo se atasca (pantalla de bienvenida, botón que no aparece, página repetida), el programa
+intenta arreglarlo solo y te lo dice: *"Autocorrección: continuó con «Begin Survey»"*.
+Lo único que no puede resolver solo es un **CAPTCHA**: en ese caso te pide que lo resuelvas en
+la ventana de Chrome.
 
-![Respuestas](docs/capturas/05-respuestas.png)
+### Paso 7 — El resultado
+
+![Respuestas](docs/capturas/07-respuestas.png)
 
 En **Respuestas** ves cada pregunta, lo que se respondió y **de dónde salió**:
 
@@ -163,6 +197,15 @@ Puedes abrir la carpeta de fallos con el botón **"Abrir carpeta de capturas"**.
 Cierra el programa y vuelve a hacer doble clic en `INICIAR.bat`. El programa reintenta solo
 hasta 3 veces, pero a veces el antivirus bloquea la lectura de archivos y hay que reintentarlo.
 
+**El panel no muestra encuestas**
+Casi siempre es que la sesión no quedó iniciada: el programa abre la página de acceso, tú
+escribes tu usuario y contraseña, y pulses **"Ya inicié sesión"**. Si la lista sigue vacía,
+espera unos segundos a que cargue o revisa que tu cuenta tenga encuestas disponibles.
+
+**Aparece un CAPTCHA**
+El programa no puede resolverlo: te lo pide y tú lo resuelves en la ventana de Chrome. Cuando lo
+pases, la corrida sigue sola.
+
 **"No se encontró botón de envío"**
 La página usa un botón con un texto poco común (por ejemplo "¡Vamos!"). El registro te muestra
 qué se buscó exactamente. Puedes renombrar el botón en la página, o reportarlo para agregarlo
@@ -184,35 +227,42 @@ El agente **no está amarrado a ySense**: funciona con cualquier plataforma de e
 (CPX, Dynata, YourSurvey, LimeSurvey, SurveyMonkey, Google Forms…) porque lee el DOM,
 detecta los controles y usa reglas genéricas.
 
-En el caso concreto de ySense hay dos cosas que debes saber:
+En el caso concreto de ySense, el programa ya habla con el panel real:
 
-1. **ySense es un panel de miembros**: las encuestas solo aparecen después de iniciar sesión en
-   tu cuenta, y cada una te redirige a un proveedor externo (CPX Research, Dynata, etc.).
-   Por eso el programa **no puede inventarse una encuesta de ySense**: necesitas el enlace real
-   que aparece dentro de tu panel.
-2. **El agente se endureció para páginas reales**: espera a que la página termine de dibujarse
-   (los sitios de encuestas cargan por JavaScript), atraviesa iframes, reconoce botones
-   "Continuar / Siguiente / Next / Enviar" y detecta bucles. Eso se probó contra un sitio de
-   prueba que imita el comportamiento de esas plataformas (`demo/site/spa_survey.html`),
-   pero **no se ha verificado contra una encuesta viva de ySense** porque no existe un enlace
-   público. Con tu enlace real es la única forma de confirmarlo.
+1. **Abre `https://www.ysense.com/surveys`** con Chrome y comprueba si hay sesión iniciada
+   (la cookie `__urqm` que el propio sitio define).
+2. Si no la hay, **te lleva a `https://www.ysense.com/login`** y espera a que entres tú.
+3. **Lee la tabla de encuestas ya renderizada** (proveedor, pago y minutos por fila), incluyendo
+   las que aparecen al hacer scroll, y las muestra en la lista.
+4. **Abre la encuesta** haciendo clic en la fila; si el proveedor la abre en otra pestaña, la
+   detecta y sigue ahí.
+5. **Si algo falla**, el sanador ([app/healer.py](app/healer.py)) busca el botón de bienvenida
+   ("Begin Survey", "I Agree", "Siguiente"…), el aviso de cookies, el botón de envío con otro
+   nombre, pulsa Enter, recarga la página, o te pide resolver un CAPTCHA. Solo si se rinde
+   del todo pasa a la siguiente encuesta de la lista.
+
+Lo que **no** puede hacer es inventarse una encuesta de ySense: solo aparecen las que tu cuenta
+tiene disponibles en ese momento, y la respuesta que envías es una encuesta real de un proveedor
+real. Úsalo solo con encuestas donde tengas autorización.
 
 ---
 
 ## 5. Para los que sí programan
 
 ```
-app/observer.py     captura el DOM (incluidos iframes) y calcula el hash anti-bucle
+app/observer.py     captura el DOM (incluidos iframes), marca controles visibles y calcula el hash anti-bucle
 app/normalizer.py   DOM -> Question tipada (radio, select, checkbox, texto, matriz)
 app/router.py       3 carriles: profile (ficha) -> rules (regex) -> llm (texto abierto)
 app/executor.py     acciones con ritmo gaussiano y envío del formulario
 app/classifier.py   complete | screen_out | quota_full | error | loop_detected
 app/store.py        SQLite: persona, encuestas, respuestas, capturas, ingresos
 app/browser.py      Chrome persistente (--user-data-dir, headed)
+app/ysense.py       driver del panel de ySense: login, listado, elección y apertura de encuesta
+app/healer.py       autocorrección: interstitiales, consentimientos, envío, CAPTCHA, recarga
 app/gui.py          interfaz de escritorio en Tkinter
-app/agent.py        orquestación: snapshot -> normalizar -> rutear -> ejecutar
-demo/site/          sitio de prueba en local (sin internet)
-tests/              80 pruebas, todas en verde
+app/agent.py        orquestación: snapshot -> normalizar -> rutear -> ejecutar -> sanar
+demo/site/          sitio de prueba en local (sin internet), incluido un panel falso de ySense
+tests/              91 pruebas, todas en verde
 ```
 
 ```bash
@@ -220,10 +270,11 @@ python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt 
 .venv/Scripts/python -m pytest -q
 ```
 
-Regenerar las capturas del manual:
+Herramientas de desarrollo:
 
 ```bash
-python tools/capture_gui.py
+python tools/explore_ysense.py https://www.ysense.com/surveys   # vuelca el DOM real de una página
+python tools/capture_gui.py                                      # regenera las capturas del manual
 ```
 
 ---

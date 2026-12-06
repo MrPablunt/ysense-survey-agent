@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Surveys | ySense (demo)</title>
+</head>
+<body>
+<nav>
+  <a href="index.html">Home</a>
+  <a href="surveys.html">Surveys</a>
+  <a href="login.html" id="signin">Sign In</a>
+</nav>
+
+<h1>Complete Surveys and Earn Cash</h1>
+<p id="loading">Loading. Please wait...</p>
+
+<div id="survey-list-container">
+  <div id="survey-list-body" class="surveysContainer">
+    <table class="tsurveys">
+      <tbody>
+        <tr class="header">
+          <td class="provider0"></td>
+          <td class="provider1">Provider</td>
+          <td>Survey #</td>
+          <td title="Length of Interview">LOI</td>
+          <td></td>
+        </tr>
+        <tr class="hova survey-link" href="survey_cpx.html" data-survey_id="7001"
+            data-survey_loi="12" data-survey_reward="1.50">
+          <td class="provider0"><img src="cpx.svg" alt="CPX Research"></td>
+          <td class="provider1">CPX Research</td>
+          <td class="surveyIdColumn"><span class="project"><var>7001</var></span></td>
+          <td class="surveyLoiColumn"><var>12</var> min</td>
+          <td class="reward"><div class="survey-button blue">$1.50</div></td>
+        </tr>
+        <tr class="hova survey-link" href="survey_dynata.html" data-survey_id="7002"
+            data-survey_loi="5" data-survey_reward="0.75">
+          <td class="provider0"><img src="dynata.svg" alt="Dynata REX"></td>
+          <td class="provider1">Dynata REX</td>
+          <td class="surveyIdColumn"><span class="project"><var>7002</var></span></td>
+          <td class="surveyLoiColumn"><var>5</var> min</td>
+          <td class="reward"><div class="survey-button blue">$0.75</div></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="insurveyw" id="router-900">
+      <a class="insurvey" href="survey_router.html" data-survey_id="7003"
+         data-survey_loi="8" data-survey_reward="0.40">
+        <div class="router-name">Daily Survey Routers</div>
+        <div class="router"><span class="survey-button blue">$0.40</span></div>
+      </a>
+    </div>
+  </div>
+</div>
+
+<script>
+  if (document.cookie.indexOf('__urqm') === -1) {
+    document.getElementById('loading').textContent = 'Loading. Please wait...';
+    document.getElementById('survey-list-container').style.display = 'none';
+  } else {
+    document.getElementById('loading').textContent = '';
+    document.getElementById('signin').textContent = 'My Account';
+  }
+</script>
+</body>
+</html>

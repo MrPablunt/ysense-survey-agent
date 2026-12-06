@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Login | ySense (demo)</title>
+</head>
+<body>
+<h1>Sign In</h1>
+<form id="loginform" onsubmit="return signIn(event)">
+  <p><input type="text" name="email" id="username" placeholder="Email" required></p>
+  <p><input type="password" name="password" id="password" placeholder="Password" required></p>
+  <input type="hidden" name="persist" id="persist" value="1">
+  <p><button type="submit">Sign In</button></p>
+</form>
+<p><a href="surveys.html">Surveys</a></p>
+<script>
+  function signIn(event) {
+    event.preventDefault();
+    document.cookie = '__urqm=demo-session; path=/';
+    window.location.href = 'surveys.html';
+    return false;
+  }
+</script>
+</body>
+</html>

@@ -13,6 +13,7 @@ _WS_RE = re.compile(r"\s+")
 _DIGITS_RE = re.compile(r"\d+")
 
 _CONTROL_RE = re.compile(r"<(input|select|textarea)\b", re.I)
+_VISIBLE_CONTROL_RE = re.compile(r"data-ys-visible", re.I)
 _NAME_RE = re.compile(r"\bname\s*=\s*[\"']([^\"']+)[\"']", re.I)
 _ID_RE = re.compile(r"\bid\s*=\s*[\"']([^\"']+)[\"']", re.I)
 
@@ -48,6 +49,14 @@ class FrameSnapshot:
     def has_controls(self) -> bool:
         return bool(_CONTROL_RE.search(visible_html(self.html)))
 
+    def has_visible_controls(self) -> bool:
+        """True when a control is actually rendered on the page.
+
+        Survey providers hide the whole form behind a welcome screen, so the
+        markup exists long before the member can answer anything.
+        """
+        return bool(_VISIBLE_CONTROL_RE.search(self.html))
+
 
 @dataclass(frozen=True)
 class PageSnapshot:
@@ -65,6 +74,9 @@ class PageSnapshot:
 
     def has_controls(self) -> bool:
         return any(f.has_controls() for f in self.frames)
+
+    def has_visible_controls(self) -> bool:
+        return any(f.has_visible_controls() for f in self.frames)
 
     def control_names(self) -> tuple[str, ...]:
         names: list[str] = []
@@ -92,12 +104,18 @@ class Observer:
     () => {
       window.__ysCounter = window.__ysCounter || 0;
       const nodes = document.querySelectorAll('input, select, textarea');
+      let rendered = 0;
       for (const node of nodes) {
         if (!node.getAttribute('data-ys-id')) {
           node.setAttribute('data-ys-id', 'ys-' + (window.__ysCounter++));
         }
+        if (node.getAttribute('type') === 'hidden') continue;
+        if (node.getClientRects().length > 0) {
+          node.setAttribute('data-ys-visible', '1');
+          rendered += 1;
+        }
       }
-      return nodes.length;
+      return rendered;
     }
     """
 

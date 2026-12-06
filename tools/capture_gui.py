@@ -6,10 +6,12 @@ Requiere las dependencias de desarrollo (pytest, anyio, pillow).
 
 from __future__ import annotations
 
+import asyncio
 import ctypes
 import sys
 import threading
 import time
+from contextlib import asynccontextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,13 +21,14 @@ sys.path.insert(0, str(REPO_ROOT))
 
 OUT_DIR = REPO_ROOT / "docs" / "capturas"
 SITE_DIR = REPO_ROOT / "demo" / "site"
+PORT = 8765
 
 
 def serve_site() -> tuple[str, ThreadingHTTPServer]:
     handler = partial(SimpleHTTPRequestHandler, directory=str(SITE_DIR))
-    server = ThreadingHTTPServer(("127.0.0.1", 8765), handler)
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    return f"http://127.0.0.1:8765/survey_es.html", server
+    return f"http://127.0.0.1:{PORT}/survey_es.html", server
 
 
 def window_rect(hwnd: int) -> tuple[int, int, int, int]:
@@ -73,6 +76,65 @@ def find_notebook(root):
     return walk(root)
 
 
+def install_panel_fake() -> None:
+    """Point the panel at the local demo site so the capture is reproducible."""
+    from app import gui as gui_module
+    from app import ysense as ysense_module
+    from app.ysense import YSensePanel
+
+    class FixturePanel(YSensePanel):
+        def __init__(self, page, log=None) -> None:
+            super().__init__(
+                page,
+                log=log,
+                panel_url=f"http://127.0.0.1:{PORT}/panel/surveys.html",
+                login_url=f"http://127.0.0.1:{PORT}/panel/login.html",
+            )
+
+    @asynccontextmanager
+    async def fake_persistent_chrome(config=None):
+        from playwright.async_api import async_playwright
+
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(headless=True)
+            page = await browser.new_page()
+
+            async def signer() -> None:
+                try:
+                    await page.wait_for_url("**/panel/login.html", timeout=40000)
+                    await page.wait_for_selector("#username", timeout=10000)
+                    await page.fill("#username", "member@example.com")
+                    await page.fill("#password", "secret")
+                    await page.click("button[type=submit]")
+                except Exception:
+                    pass
+
+            task = asyncio.create_task(signer())
+
+            class Context:
+                pages = [page]
+
+            yield Context()
+            task.cancel()
+            await browser.close()
+
+    gui_module.persistent_chrome = fake_persistent_chrome
+    ysense_module.YSensePanel = FixturePanel
+
+
+def pump(root, app, timeout: float, until=None) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        root.update()
+        if until is not None and until():
+            return True
+        if not app.running and until is None:
+            return True
+        time.sleep(0.1)
+    root.update()
+    return until is not None and until()
+
+
 def main() -> None:
     import tkinter as tk
 
@@ -80,6 +142,8 @@ def main() -> None:
     from app.store import Store
 
     url, server = serve_site()
+    install_panel_fake()
+
     root = tk.Tk()
     app = SurveyApp(root)
     app.store = Store(REPO_ROOT / "data" / "capture.sqlite3")
@@ -91,6 +155,8 @@ def main() -> None:
     app.url_var.set(url)
     app.survey_name_var.set("Encuesta demo")
     app.payout_var.set("2.50")
+    app.llm_base_var.set("")
+    app.typing_var.set("5")
 
     persona_fields = {
         "name": "Ana Ramírez",
@@ -116,14 +182,26 @@ def main() -> None:
     app.interests_var.set("Technology, Travel, Food")
 
     notebook = find_notebook(root)
-    notebook.select(0)
-    shoot(root, "01-pestana-encuesta.png")
-    notebook.select(1)
-    shoot(root, "02-pestana-ficha.png")
-    notebook.select(2)
-    shoot(root, "03-pestana-modelo.png")
 
+    # --- 1: panel de ySense con la lista de encuestas ---------------------
+    app._start_panel()
+    pump(root, app, 180, until=lambda: bool(app.panel_tree.get_children()))
     notebook.select(0)
+    shoot(root, "01-pestana-panel.png")
+
+    pump(root, app, 180, until=lambda: not app.running)
+    shoot(root, "02-pestana-panel-resultado.png")
+
+    # --- 2..4: las otras pestañas ----------------------------------------
+    notebook.select(1)
+    shoot(root, "03-pestana-encuesta.png")
+    notebook.select(2)
+    shoot(root, "04-pestana-ficha.png")
+    notebook.select(3)
+    shoot(root, "05-pestana-modelo.png")
+
+    # --- 5..6: ejecución de una encuesta por URL --------------------------
+    notebook.select(1)
     app.headless_var.set(True)
     app._start()
 
@@ -133,11 +211,11 @@ def main() -> None:
         root.update()
         time.sleep(0.2)
         if not shot_running and len(app.log.get("1.0", "end-1c").splitlines()) > 3:
-            shoot(root, "04-ejecucion.png")
+            shoot(root, "06-ejecucion.png")
             shot_running = True
     root.update()
     time.sleep(0.5)
-    shoot(root, "05-respuestas.png")
+    shoot(root, "07-respuestas.png")
 
     server.shutdown()
     root.destroy()

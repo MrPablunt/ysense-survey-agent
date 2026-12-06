@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Consumer Study | CPX Research</title>
+</head>
+<body>
+<h1>Welcome to the consumer study</h1>
+<p>Thank you for taking part. This short survey takes about 12 minutes.</p>
+<button type="button" id="begin" onclick="start()">Begin Survey</button>
+
+<div id="questions" style="display:none">
+  <form action="gracias_cpx.html" method="get">
+    <p><b>How satisfied are you with our service?</b></p>
+    <p>
+      <label><input type="radio" name="satisfaccion" value="Muy satisfecho"> Muy satisfecho</label><br>
+      <label><input type="radio" name="satisfaccion" value="Satisfecho"> Satisfecho</label><br>
+      <label><input type="radio" name="satisfaccion" value="Insatisfecho"> Insatisfecho</label>
+    </p>
+
+    <p><b>Which country do you live in?</b></p>
+    <p>
+      <label><input type="radio" name="pais" value="México"> México</label><br>
+      <label><input type="radio" name="pais" value="Colombia"> Colombia</label><br>
+      <label><input type="radio" name="pais" value="España"> España</label>
+    </p>
+
+    <p><b>What is your postal code?</b></p>
+    <p><input type="text" name="cp" id="cp" size="10"></p>
+
+    <p><b>Any other comment?</b></p>
+    <p><textarea name="comentarios" rows="3" cols="40"></textarea></p>
+
+    <p><button type="submit">Continue</button></p>
+  </form>
+</div>
+
+<script>
+  function start() {
+    document.getElementById('begin').style.display = 'none';
+    document.getElementById('questions').style.display = 'block';
+  }
+</script>
+</body>
+</html>
