@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import httpx
@@ -28,6 +28,7 @@ class OpenAICompatLLM:
     model: str
     api_key: str | None = None
     timeout: float = 30.0
+    _client: httpx.AsyncClient | None = field(default=None, init=False, repr=False)
 
     @classmethod
     def from_env(cls) -> "OpenAICompatLLM":
@@ -36,6 +37,17 @@ class OpenAICompatLLM:
             model=os.environ.get("YSENSE_LLM_MODEL", "qwen2.5:3b"),
             api_key=os.environ.get("YSENSE_LLM_API_KEY"),
         )
+
+    async def _http(self) -> httpx.AsyncClient:
+        """One client for the whole run: a new connection per request is slow."""
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=self.timeout)
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
 
     async def complete(
         self,
@@ -58,10 +70,16 @@ class OpenAICompatLLM:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            response = await client.post(f"{self.base_url.rstrip('/')}/chat/completions", json=payload, headers=headers)
-            response.raise_for_status()
-            data = response.json()
+        url = f"{self.base_url.rstrip('/')}/chat/completions"
+        client = await self._http()
+        try:
+            response = await client.post(url, json=payload, headers=headers)
+        except httpx.TransportError:
+            await self.aclose()
+            client = await self._http()
+            response = await client.post(url, json=payload, headers=headers)
+        response.raise_for_status()
+        data = response.json()
         choices = data.get("choices") or []
         if not choices:
             return ""
@@ -80,6 +98,17 @@ class NullLLM:
         max_tokens: int = 200,
     ) -> str:
         return ""
+
+
+async def close_llm(llm: LLMClient | None) -> None:
+    """Release the connections of a client that keeps them open."""
+    closer = getattr(llm, "aclose", None)
+    if closer is None:
+        return
+    try:
+        await closer()
+    except Exception:
+        pass
 
 
 def build_open_text_prompt(

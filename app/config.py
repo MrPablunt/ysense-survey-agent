@@ -19,6 +19,7 @@ class PacingConfig:
     click_sigma: float = 0.35
     typing_mu: float = 0.09
     typing_sigma: float = 0.035
+    typing_chunk: int = 6
     select_mu: float = 0.80
     select_sigma: float = 0.30
     submit_mu: float = 1.40
@@ -33,6 +34,7 @@ class PacingConfig:
             click_sigma=0.004,
             typing_mu=0.001,
             typing_sigma=0.0004,
+            typing_chunk=12,
             select_mu=0.01,
             select_sigma=0.004,
             submit_mu=0.01,

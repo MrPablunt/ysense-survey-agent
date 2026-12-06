@@ -16,7 +16,7 @@ from app.browser import persistent_chrome
 from app.config import BrowserConfig, DEFAULT_DB_PATH, PacingConfig
 from app.executor import Executor
 from app.healer import Healer
-from app.llm import LLMClient, NullLLM, OpenAICompatLLM
+from app.llm import LLMClient, NullLLM, OpenAICompatLLM, close_llm
 from app.observer import Observer
 from app.persona import Persona
 from app.router import Router
@@ -46,18 +46,22 @@ async def run_survey(
     browser_config: BrowserConfig | None = None,
 ) -> int:
     config = browser_config or BrowserConfig(headless=headless)
+    llm = build_llm(use_llm)
     agent = SurveyAgent(
         persona=persona,
         store=store,
         observer=Observer(),
-        router=Router(persona, llm=build_llm(use_llm)),
+        router=Router(persona, llm=llm),
         executor=Executor(PacingConfig()),
         payout=payout,
         max_pages=max_pages,
     )
-    async with persistent_chrome(config) as context:
-        page = context.pages[0] if context.pages else await context.new_page()
-        result = await agent.run(page, url, url)
+    try:
+        async with persistent_chrome(config) as context:
+            page = context.pages[0] if context.pages else await context.new_page()
+            result = await agent.run(page, url, url)
+    finally:
+        await close_llm(llm)
     print(
         json.dumps(
             {
@@ -105,11 +109,12 @@ async def run_panel(
             mark = "reparado" if not payload.get("failed") else "no se pudo registrar"
             print(f"  autocorrección de respuesta ({mark}): {str(payload.get('prompt', ''))[:60]}")
 
+    llm = build_llm(use_llm)
     agent = SurveyAgent(
         persona=persona,
         store=store,
         observer=Observer(),
-        router=Router(persona, llm=build_llm(use_llm)),
+        router=Router(persona, llm=llm),
         executor=Executor(PacingConfig()),
         payout=payout,
         max_pages=max_pages,
@@ -118,59 +123,62 @@ async def run_panel(
         panel_host=urlparse(PANEL_URL).netloc.lower(),
     )
     exit_code = 2
-    async with persistent_chrome(config) as context:
-        page = context.pages[0] if context.pages else await context.new_page()
-        panel = YSensePanel(page, log=lambda message: print(message))
-        await panel.open_panel()
-        if not await panel.is_logged_in():
-            print("Inicia sesión en la ventana de Chrome; se espera hasta 10 minutos…")
-            signed_in = await panel.request_login(timeout_s=600.0)
-            if not signed_in:
-                print("No se pudo iniciar sesión.")
+    try:
+        async with persistent_chrome(config) as context:
+            page = context.pages[0] if context.pages else await context.new_page()
+            panel = YSensePanel(page, log=lambda message: print(message))
+            await panel.open_panel()
+            if not await panel.is_logged_in():
+                print("Inicia sesión en la ventana de Chrome; se espera hasta 10 minutos…")
+                signed_in = await panel.request_login(timeout_s=600.0)
+                if not signed_in:
+                    print("No se pudo iniciar sesión.")
+                    return 2
+            await panel.open_panel()
+            surveys = await panel.list_surveys()
+            if not surveys:
+                print("El panel no muestra encuestas disponibles.")
                 return 2
-        await panel.open_panel()
-        surveys = await panel.list_surveys()
-        if not surveys:
-            print("El panel no muestra encuestas disponibles.")
-            return 2
 
-        tried: set[str] = set()
-        for attempt in range(max_surveys):
-            target = choose_survey(surveys, criterion, exclude=tried)
-            if target is None:
-                print("No quedan encuestas por probar.")
-                break
-            tried.add(target.survey_id or target.url)
-            print(f"Encuesta elegida: {target.label}")
-            agent.payout = payout or target.reward_value
-            try:
-                survey_page = await panel.open_survey(target)
-            except Exception as exc:
-                print(f"  no se pudo abrir la encuesta: {type(exc).__name__}: {exc}")
-                continue
-            if panel._left_panel(getattr(survey_page, "url", "")):
-                print("  el panel no entregó la encuesta; se prueba con otra.")
-                continue
-            actual_url = getattr(survey_page, "url", "") or target.url
-            print(f"  encuesta abierta en {actual_url}")
-            result = await agent.run(survey_page, actual_url, target.label, navigate=False)
-            print(
-                json.dumps(
-                    {
-                        "survey": target.label,
-                        "status": result.status.value,
-                        "pages_visited": result.pages_visited,
-                        "answers": len(result.answers),
-                        "captures": result.captures,
-                        "duration_ms": result.duration_ms,
-                    },
-                    ensure_ascii=False,
+            tried: set[str] = set()
+            for attempt in range(max_surveys):
+                target = choose_survey(surveys, criterion, exclude=tried)
+                if target is None:
+                    print("No quedan encuestas por probar.")
+                    break
+                tried.add(target.survey_id or target.url)
+                print(f"Encuesta elegida: {target.label}")
+                agent.payout = payout or target.reward_value
+                try:
+                    survey_page = await panel.open_survey(target)
+                except Exception as exc:
+                    print(f"  no se pudo abrir la encuesta: {type(exc).__name__}: {exc}")
+                    continue
+                if panel._left_panel(getattr(survey_page, "url", "")):
+                    print("  el panel no entregó la encuesta; se prueba con otra.")
+                    continue
+                actual_url = getattr(survey_page, "url", "") or target.url
+                print(f"  encuesta abierta en {actual_url}")
+                result = await agent.run(survey_page, actual_url, target.label, navigate=False)
+                print(
+                    json.dumps(
+                        {
+                            "survey": target.label,
+                            "status": result.status.value,
+                            "pages_visited": result.pages_visited,
+                            "answers": len(result.answers),
+                            "captures": result.captures,
+                            "duration_ms": result.duration_ms,
+                        },
+                        ensure_ascii=False,
+                    )
                 )
-            )
-            if result.status.value in {"complete", "screen_out", "quota_full"}:
-                exit_code = 0
-                break
-            exit_code = 1
+                if result.status.value in {"complete", "screen_out", "quota_full"}:
+                    exit_code = 0
+                    break
+                exit_code = 1
+    finally:
+        await close_llm(llm)
     return exit_code
 
 

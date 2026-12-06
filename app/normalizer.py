@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from dataclasses import dataclass, field
 from typing import Iterable
 
 from bs4 import BeautifulSoup, Tag
@@ -150,8 +151,24 @@ def stable_url(url: str) -> str:
     return path + ("?" + "&".join(pairs) if pairs else "")
 
 
+@dataclass
+class FrameIndex:
+    """Lookups that every control of a frame needs.
+
+    Searching the document for the label of each control is quadratic, so the
+    labels and the ids of a frame are indexed once.
+    """
+
+    root: Tag
+    labels_by_for: dict[str, str] = field(default_factory=dict)
+    by_id: dict[str, Tag] = field(default_factory=dict)
+
+
 class Normalizer:
     """Turns DOM snapshots into typed Question objects."""
+
+    def __init__(self) -> None:
+        self._cache: dict[str, tuple[str, str, list[Question]]] = {}
 
     def to_questions(self, snapshot: PageSnapshot) -> list[Question]:
         questions: list[Question] = []
@@ -160,10 +177,24 @@ class Normalizer:
         return questions
 
     def frame_questions(self, frame: FrameSnapshot) -> list[Question]:
+        """Questions of a frame; the same HTML is parsed only once.
+
+        The observer returns the same frame while the page does not change, so
+        the parser would repeat the same work on every poll.
+        """
+        cached = self._cache.get(frame.frame_id)
+        if cached is not None and cached[0] == frame.url and cached[1] == frame.html:
+            return cached[2]
+        questions = self._parse_frame(frame)
+        self._cache[frame.frame_id] = (frame.url, frame.html, questions)
+        return questions
+
+    def _parse_frame(self, frame: FrameSnapshot) -> list[Question]:
         soup = BeautifulSoup(frame.html, "html.parser")
         lang = detect_language(frame.text, detect_html_lang(frame.html))
         questions: list[Question] = []
-        consumed: list[Tag] = []
+        consumed: set[int] = set()
+        index = self._index(soup)
 
         for table in soup.find_all("table"):
             matrix = self._matrix_questions(table, frame, lang, consumed)
@@ -171,13 +202,13 @@ class Normalizer:
 
         groups: dict[str, list[Tag]] = {}
         for element in soup.select("input, select, textarea"):
-            if any(seen is element for seen in consumed):
+            if id(element) in consumed:
                 continue
             key = self._group_key(element)
             groups.setdefault(key, []).append(element)
 
         for key, elements in groups.items():
-            question = self._group_question(key, elements, soup, frame, lang)
+            question = self._group_question(key, elements, soup, frame, lang, index)
             if question is None:
                 continue
             if self._is_chrome(question, elements):
@@ -186,6 +217,22 @@ class Normalizer:
 
         questions.sort(key=lambda q: q.id)
         return questions
+
+    @staticmethod
+    def _index(soup: BeautifulSoup) -> FrameIndex:
+        root = soup.find("html") or soup
+        labels_by_for: dict[str, str] = {}
+        for label in soup.select("label[for]"):
+            target = label.get("for")
+            if not target:
+                continue
+            text = _clean(label.get_text(" ", strip=True))
+            if text:
+                labels_by_for.setdefault(target, text)
+        by_id: dict[str, Tag] = {}
+        for node in soup.find_all(attrs={"id": True}):
+            by_id.setdefault(node["id"], node)
+        return FrameIndex(root=root, labels_by_for=labels_by_for, by_id=by_id)
 
     def _is_chrome(self, question: Question, elements: list[Tag]) -> bool:
         """True when the control belongs to the page, not to the survey."""
@@ -207,7 +254,7 @@ class Normalizer:
         table: Tag,
         frame: FrameSnapshot,
         lang: str,
-        consumed: list[Tag],
+        consumed: set[int],
     ) -> list[Question]:
         rows = table.find_all("tr")
         if len(rows) < 2:
@@ -235,7 +282,7 @@ class Normalizer:
             option_values: list[str] = []
             option_selectors: dict[str, str] = {}
             for index, radio in enumerate(radios):
-                consumed.append(radio)
+                consumed.add(id(radio))
                 label = column_headers[index] if index < len(column_headers) else _clean(radio.get("value"))
                 options.append(label)
                 option_values.append(radio.get("value", label))
@@ -271,26 +318,34 @@ class Normalizer:
         soup: BeautifulSoup,
         frame: FrameSnapshot,
         lang: str,
+        index: FrameIndex | None = None,
     ) -> Question | None:
         first = elements[0]
         tag_name = first.name.lower()
 
         if tag_name == "select":
-            return self._select_question(key, first, frame, lang)
+            return self._select_question(key, first, frame, lang, index)
         if tag_name == "textarea":
-            return self._text_question(key, first, frame, lang)
+            return self._text_question(key, first, frame, lang, index)
         if tag_name == "input":
             input_type = (first.get("type") or "text").lower()
             if input_type in {"radio", "checkbox"}:
-                return self._choice_question(key, elements, frame, lang, input_type)
+                return self._choice_question(key, elements, frame, lang, input_type, index)
             if input_type in {"hidden"}:
                 return None
-            return self._text_question(key, first, frame, lang)
+            return self._text_question(key, first, frame, lang, index)
         return None
 
-    def _select_question(self, key: str, element: Tag, frame: FrameSnapshot, lang: str) -> Question | None:
+    def _select_question(
+        self,
+        key: str,
+        element: Tag,
+        frame: FrameSnapshot,
+        lang: str,
+        index: FrameIndex | None = None,
+    ) -> Question | None:
         name = element.get("name") or ""
-        prompt = self._prompt_for(element, name)
+        prompt = self._prompt_for(element, name, index=index)
         options = []
         option_values: list[str] = []
         for option in element.find_all("option"):
@@ -319,9 +374,16 @@ class Normalizer:
             raw_html=str(element)[:2000],
         )
 
-    def _text_question(self, key: str, element: Tag, frame: FrameSnapshot, lang: str) -> Question | None:
+    def _text_question(
+        self,
+        key: str,
+        element: Tag,
+        frame: FrameSnapshot,
+        lang: str,
+        index: FrameIndex | None = None,
+    ) -> Question | None:
         name = element.get("name") or ""
-        prompt = self._prompt_for(element, name)
+        prompt = self._prompt_for(element, name, index=index)
         return Question(
             id=self._question_id(frame.frame_id, name, prompt, frame.url),
             kind=QuestionKind.TEXT,
@@ -346,15 +408,16 @@ class Normalizer:
         frame: FrameSnapshot,
         lang: str,
         input_type: str,
+        index: FrameIndex | None = None,
     ) -> Question | None:
         name = elements[0].get("name") or ""
-        prompt = self._prompt_for(elements[0], name, use_label=False)
+        prompt = self._prompt_for(elements[0], name, use_label=False, index=index)
         options: list[str] = []
         option_values: list[str] = []
         option_selectors: dict[str, str] = {}
         numeric_values: list[str] = []
         for element in elements:
-            label = self._option_label(element)
+            label = self._option_label(element, index)
             value = element.get("value", label)
             options.append(label)
             option_values.append(value or label)
@@ -434,7 +497,13 @@ class Normalizer:
             node = node.parent
         return ""
 
-    def _prompt_for(self, element: Tag, name: str, use_label: bool = True) -> str:
+    def _prompt_for(
+        self,
+        element: Tag,
+        name: str,
+        use_label: bool = True,
+        index: FrameIndex | None = None,
+    ) -> str:
         explicit = element.get("data-question-text") or element.get("data-ys-text")
         if explicit:
             return _clean_prompt(explicit)
@@ -450,15 +519,15 @@ class Normalizer:
             if text:
                 return text
         if use_label:
-            text = self._label_text_for(element)
+            text = self._label_text_for(element, index)
             if text:
                 return _clean_prompt(text)
         labelledby = element.get("aria-labelledby")
         if labelledby:
-            root = element.find_parent("html") or element
+            root = self._document(element)
             parts = []
             for token in labelledby.split():
-                node = root.find(id=token)
+                node = index.by_id.get(token) if index else root.find(id=token)
                 if node is None:
                     continue
                 label = _clean(node.get_text(" ", strip=True))
@@ -479,15 +548,17 @@ class Normalizer:
             return _clean_prompt(name.replace("_", " ").replace("-", " "))
         return "pregunta"
 
-    def _label_text_for(self, element: Tag) -> str:
+    def _label_text_for(self, element: Tag, index: FrameIndex | None = None) -> str:
         element_id = element.get("id")
         if element_id:
-            scope = self._document(element)
-            found = scope.find("label", attrs={"for": element_id})
-            if found is not None:
-                text = _clean(found.get_text(" ", strip=True))
-                if text:
-                    return text
+            if index is not None:
+                text = index.labels_by_for.get(element_id, "")
+            else:
+                scope = self._document(element)
+                found = scope.find("label", attrs={"for": element_id})
+                text = _clean(found.get_text(" ", strip=True)) if found is not None else ""
+            if text:
+                return text
         ancestor = element.find_parent("label")
         if ancestor is not None:
             text = _clean(ancestor.get_text(" ", strip=True))
@@ -495,15 +566,17 @@ class Normalizer:
                 return text
         return ""
 
-    def _option_label(self, element: Tag) -> str:
+    def _option_label(self, element: Tag, index: FrameIndex | None = None) -> str:
         element_id = element.get("id")
         if element_id:
-            scope = self._document(element)
-            found = scope.find("label", attrs={"for": element_id})
-            if found is not None:
-                text = _clean(found.get_text(" ", strip=True))
-                if text:
-                    return text
+            if index is not None:
+                text = index.labels_by_for.get(element_id, "")
+            else:
+                scope = self._document(element)
+                found = scope.find("label", attrs={"for": element_id})
+                text = _clean(found.get_text(" ", strip=True)) if found is not None else ""
+            if text:
+                return text
         ancestor = element.find_parent("label")
         if ancestor is not None:
             text = _clean(ancestor.get_text(" ", strip=True))

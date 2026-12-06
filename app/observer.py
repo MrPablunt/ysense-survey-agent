@@ -102,20 +102,50 @@ class Observer:
 
     TAG_SCRIPT = """
     (prefix) => {
+      if (!window.__ysDoc) {
+        window.__ysDoc = Math.random().toString(36).slice(2);
+        window.__ysCounter = 0;
+        window.__ysMut = 0;
+        window.__ysWatch = new MutationObserver((records) => {
+          let changed = 0;
+          for (const record of records) {
+            if (record.type === 'attributes' && (
+              record.attributeName === 'data-ys-id'
+              || record.attributeName === 'data-ys-visible'
+              || record.attributeName === 'data-ys-submit'
+            )) continue;
+            changed += 1;
+          }
+          window.__ysMut += changed;
+        });
+        window.__ysWatch.observe(document.documentElement, {
+          childList: true, subtree: true, characterData: true, attributes: true
+        });
+      }
       window.__ysCounter = window.__ysCounter || 0;
       const nodes = document.querySelectorAll('input, select, textarea');
       let rendered = 0;
+      let chars = 0;
       for (const node of nodes) {
         if (!node.getAttribute('data-ys-id')) {
           node.setAttribute('data-ys-id', prefix + '-ys-' + (window.__ysCounter++));
         }
+        if (node.value) chars += String(node.value).length;
         if (node.getAttribute('type') === 'hidden') continue;
         if (node.getClientRects().length > 0) {
-          node.setAttribute('data-ys-visible', '1');
+          if (node.getAttribute('data-ys-visible') !== '1') {
+            node.setAttribute('data-ys-visible', '1');
+          }
           rendered += 1;
         }
       }
-      return rendered;
+      return {
+        doc: window.__ysDoc,
+        mut: window.__ysMut,
+        controls: nodes.length,
+        visible: rendered,
+        chars: chars
+      };
     }
     """
 
@@ -124,27 +154,45 @@ class Observer:
 
         self.fails_dir = Path(fails_dir or FAILS_DIR)
         self.fails_dir.mkdir(parents=True, exist_ok=True)
+        self._cache: dict[str, tuple[tuple[Any, ...], FrameSnapshot]] = {}
 
     async def snapshot(self, page: Any) -> PageSnapshot:
         frames: list[FrameSnapshot] = []
         for index, frame in enumerate(page.frames):
+            signature: tuple[Any, ...] | None = None
             try:
-                await frame.evaluate(self.TAG_SCRIPT, f"f{index}")
+                info = await frame.evaluate(self.TAG_SCRIPT, f"f{index}")
             except Exception:
-                pass
+                info = None
+            if info:
+                signature = (
+                    info.get("doc", ""),
+                    info.get("mut", 0),
+                    info.get("controls", 0),
+                    info.get("visible", 0),
+                    info.get("chars", 0),
+                    frame.url,
+                )
+            key = f"f{index}"
+            cached = self._cache.get(key)
+            if cached is not None and signature is not None and cached[0] == signature:
+                # The frame did not change: its HTML is not fetched again.
+                frames.append(cached[1])
+                continue
             try:
                 frame_html = await frame.content()
             except Exception:
                 continue
-            frames.append(
-                FrameSnapshot(
-                    frame_id=f"f{index}",
-                    url=frame.url or "",
-                    name=frame.name or "",
-                    html=frame_html,
-                    text=html_to_text(frame_html),
-                )
+            frame_snapshot = FrameSnapshot(
+                frame_id=f"f{index}",
+                url=frame.url or "",
+                name=frame.name or "",
+                html=frame_html,
+                text=html_to_text(frame_html),
             )
+            if signature is not None:
+                self._cache[key] = (signature, frame_snapshot)
+            frames.append(frame_snapshot)
         try:
             title = await page.title()
         except Exception:

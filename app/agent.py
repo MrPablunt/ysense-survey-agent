@@ -104,6 +104,9 @@ class SurveyAgent:
         survey_id = self.store.upsert_survey(survey_name or url, url)
         persona_id = self.store.upsert_persona(self.persona)
         response_id = self.store.start_response(survey_id, persona_id)
+        # One transaction for the whole survey: each answer would otherwise
+        # pay the disk latency of its own commit.
+        self.store.begin()
 
         result = SurveyResult(status=TerminalState.IN_PROGRESS, response_id=response_id)
         seen_hashes: dict[str, int] = {}
@@ -319,6 +322,8 @@ class SurveyAgent:
                 answered_ids.clear()
                 skipped_ids.clear()
                 failures.clear()
+                # The answers of the finished page are already safe on disk.
+                self.store.flush()
                 await page.wait_for_timeout(600)
             else:
                 result.status = TerminalState.ERROR
@@ -333,19 +338,22 @@ class SurveyAgent:
 
         duration_ms = int((time.monotonic() - started) * 1000)
         result.duration_ms = duration_ms
-        self.store.finish_response(
-            response_id,
-            result.status,
-            answers={
-                a.question_id: a.value
-                for a in result.answers
-                if a.question_id in confirmed_ids
-            },
-            duration_ms=duration_ms,
-            meta={"pages_visited": result.pages_visited},
-        )
-        if result.status is TerminalState.COMPLETE:
-            self.store.record_earning(self.payout, survey_id, response_id)
+        try:
+            self.store.finish_response(
+                response_id,
+                result.status,
+                answers={
+                    a.question_id: a.value
+                    for a in result.answers
+                    if a.question_id in confirmed_ids
+                },
+                duration_ms=duration_ms,
+                meta={"pages_visited": result.pages_visited},
+            )
+            if result.status is TerminalState.COMPLETE:
+                self.store.record_earning(self.payout, survey_id, response_id)
+        finally:
+            self.store.commit()
         self._emit(
             "finished",
             status=result.status.value,

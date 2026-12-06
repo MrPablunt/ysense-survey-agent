@@ -122,3 +122,40 @@ async def test_iframe_question_is_answered_in_its_frame(site) -> None:
         await browser.close()
 
     assert checked == 1
+
+
+@pytest.mark.anyio
+async def test_submit_clicks_the_button_and_advances(site) -> None:
+    from playwright.async_api import async_playwright
+
+    executor = Executor(PacingConfig.fast())
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        await page.goto(site.url("step1.html"))
+        submitted = await executor.submit(page)
+        await browser.close()
+
+    assert submitted is True
+    assert executor.submit_errors == []
+    assert any(action.startswith("submit:") for action in executor.actions)
+
+
+@pytest.mark.anyio
+async def test_submit_ignores_a_disabled_button(site) -> None:
+    from playwright.async_api import async_playwright
+
+    executor = Executor(PacingConfig.fast())
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        await page.goto(site.url("late_question.html"))
+        await page.wait_for_timeout(9000)
+        disabled = await page.locator("#continuar").is_disabled()
+        submitted = await executor.submit(page)
+        await browser.close()
+
+    assert disabled is True
+    assert submitted is False

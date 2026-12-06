@@ -25,7 +25,7 @@ from app.browser import persistent_chrome
 from app.config import BrowserConfig, DEFAULT_DB_PATH, PacingConfig
 from app.executor import Executor
 from app.healer import Healer
-from app.llm import NullLLM, OpenAICompatLLM
+from app.llm import LLMClient, NullLLM, OpenAICompatLLM, close_llm
 from app.models import TerminalState
 from app.observer import Observer
 from app.persona import Persona
@@ -103,6 +103,7 @@ class SurveyApp:
         self.store = Store(DEFAULT_DB_PATH)
         self.running = False
         self.llm_base = ""
+        self._active_llm: LLMClient | None = None
         self.user_ack = threading.Event()
         self.stop_event = threading.Event()
 
@@ -416,6 +417,7 @@ class SurveyApp:
                 model=self.llm_model_var.get().strip() or "qwen2.5:3b",
                 api_key=self.llm_key_var.get().strip() or None,
             )
+        self._active_llm = llm
 
         typing_ms = 90
         try:
@@ -552,11 +554,22 @@ class SurveyApp:
         try_next: bool,
         selected_id: str | None,
     ) -> None:
-        from app.ysense import YSensePanel, choose_survey
-
         agent.healer = Healer(log=self._panel_log, prompt=self._ask_user)
         self.events.put(("log", ("Conectando con el panel de ySense…", "head")))
         await self._probe_llm()
+        try:
+            await self._panel_browse(agent, criterion, try_next, selected_id)
+        finally:
+            await close_llm(self._active_llm)
+
+    async def _panel_browse(
+        self,
+        agent: SurveyAgent,
+        criterion: str,
+        try_next: bool,
+        selected_id: str | None,
+    ) -> None:
+        from app.ysense import YSensePanel, choose_survey
 
         config = BrowserConfig(headless=False)
         async with persistent_chrome(config) as context:
@@ -649,10 +662,13 @@ class SurveyApp:
 
     async def _drive(self, agent: SurveyAgent, url: str, name: str, config: BrowserConfig) -> None:
         await self._probe_llm()
-        async with persistent_chrome(config) as context:
-            page = context.pages[0] if context.pages else await context.new_page()
-            result = await agent.run(page, url, name)
-        self.events.put(("result", result))
+        try:
+            async with persistent_chrome(config) as context:
+                page = context.pages[0] if context.pages else await context.new_page()
+                result = await agent.run(page, url, name)
+            self.events.put(("result", result))
+        finally:
+            await close_llm(self._active_llm)
 
     async def _probe_llm(self) -> None:
         """Tell the user early if the text model is unreachable."""

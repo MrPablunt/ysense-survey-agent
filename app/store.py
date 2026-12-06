@@ -93,6 +93,7 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         self.conn.commit()
+        self._deferred = False
 
     def close(self) -> None:
         self.conn.close()
@@ -102,6 +103,29 @@ class Store:
 
     def __exit__(self, *exc: object) -> None:
         self.close()
+
+    # --------------------------------------------------------- transactions
+
+    def begin(self) -> None:
+        """Group the following writes in one transaction.
+
+        Each commit reaches the disk, so a survey with many questions pays
+        that latency once per answer. The batch is closed by ``commit``.
+        """
+        self._deferred = True
+
+    def commit(self) -> None:
+        """Close the current batch and write everything to the disk."""
+        self._deferred = False
+        self.conn.commit()
+
+    def flush(self) -> None:
+        """Write the pending batch to the disk and keep it open."""
+        self.conn.commit()
+
+    def _flush(self) -> None:
+        if not self._deferred:
+            self.conn.commit()
 
     # ------------------------------------------------------------- persona
 
@@ -116,13 +140,13 @@ class Store:
                 "UPDATE persona SET name = ?, payload = ? WHERE id = ?",
                 (persona.name, payload, row["id"]),
             )
-            self.conn.commit()
+            self._flush()
             return int(row["id"])
         cursor = self.conn.execute(
             "INSERT INTO persona (name, fingerprint, payload, created_at) VALUES (?, ?, ?, ?)",
             (persona.name, fingerprint, payload, _now()),
         )
-        self.conn.commit()
+        self._flush()
         return int(cursor.lastrowid)
 
     def get_persona(self, persona_id: int) -> Persona | None:
@@ -142,13 +166,13 @@ class Store:
                 "UPDATE survey SET name = ?, platform = ? WHERE id = ?",
                 (name, platform, row["id"]),
             )
-            self.conn.commit()
+            self._flush()
             return int(row["id"])
         cursor = self.conn.execute(
             "INSERT INTO survey (name, url, platform, created_at) VALUES (?, ?, ?, ?)",
             (name, url, platform, _now()),
         )
-        self.conn.commit()
+        self._flush()
         return int(cursor.lastrowid)
 
     def list_surveys(self) -> list[SurveyRow]:
@@ -162,7 +186,7 @@ class Store:
             "INSERT INTO response (survey_id, persona_id, status, started_at) VALUES (?, ?, ?, ?)",
             (survey_id, persona_id, TerminalState.IN_PROGRESS.value, _now()),
         )
-        self.conn.commit()
+        self._flush()
         return int(cursor.lastrowid)
 
     def finish_response(
@@ -188,7 +212,7 @@ class Store:
                 response_id,
             ),
         )
-        self.conn.commit()
+        self._flush()
 
     def record_answer(self, response_id: int, answer: Answer) -> None:
         self.conn.execute(
@@ -202,7 +226,7 @@ class Store:
                 _now(),
             ),
         )
-        self.conn.commit()
+        self._flush()
 
     def record_answers(self, response_id: int, answers: Iterable[Answer]) -> None:
         rows = [
@@ -220,7 +244,7 @@ class Store:
             "INSERT INTO answer (response_id, question_id, lane, value, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             rows,
         )
-        self.conn.commit()
+        self._flush()
 
     # ------------------------------------------------------------- capture
 
@@ -235,7 +259,7 @@ class Store:
             "INSERT INTO capture (response_id, kind, path, reason, created_at) VALUES (?, ?, ?, ?, ?)",
             (response_id, kind, str(path), reason, _now()),
         )
-        self.conn.commit()
+        self._flush()
         return int(cursor.lastrowid)
 
     def list_captures(self, response_id: int | None = None) -> list[sqlite3.Row]:
@@ -258,7 +282,7 @@ class Store:
             "INSERT INTO earnings (survey_id, response_id, amount, currency, created_at) VALUES (?, ?, ?, ?, ?)",
             (survey_id, response_id, amount, currency, _now()),
         )
-        self.conn.commit()
+        self._flush()
         return int(cursor.lastrowid)
 
     def total_earnings(self, currency: str | None = None) -> float:

@@ -74,3 +74,26 @@ def test_earnings_are_summed(store: Store, persona_id: int) -> None:
     assert store.total_earnings() == 4.0
     assert store.total_earnings("USD") == 4.0
     assert store.total_earnings("EUR") == 0.0
+
+
+def test_batch_writes_reach_the_disk_only_on_commit(store: Store, persona_id: int) -> None:
+    survey_id = store.upsert_survey("Encuesta", "https://survey.example.com/lote")
+    response_id = store.start_response(survey_id, persona_id)
+
+    store.begin()
+    store.record_answer(response_id, Answer(question_id="f0:q1:1", value="Sí", lane=Lane.RULES))
+    store.record_answer(response_id, Answer(question_id="f0:q2:1", value="No", lane=Lane.RULES))
+
+    other = Store(store.path)
+    pending = other.conn.execute(
+        "SELECT COUNT(*) AS total FROM answer WHERE response_id = ?", (response_id,)
+    ).fetchone()
+    assert pending["total"] == 0
+
+    store.commit()
+    written = other.conn.execute(
+        "SELECT COUNT(*) AS total FROM answer WHERE response_id = ?", (response_id,)
+    ).fetchone()
+    other.close()
+
+    assert written["total"] == 2

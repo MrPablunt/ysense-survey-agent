@@ -221,14 +221,58 @@ class YSensePanel:
 
     # ------------------------------------------------------------------- list
 
+    async def _survey_count(self) -> int:
+        """Rows of the survey list that the panel has already rendered."""
+        try:
+            count = await self.page.evaluate(
+                "() => document.querySelectorAll("
+                "'tr.survey-link, a.insurvey, a[data-survey_id], div.insurveyw').length"
+            )
+        except Exception:
+            return 0
+        try:
+            return int(count)
+        except (TypeError, ValueError):
+            return 0
+
+    async def _wait_for_rows(self, minimum: int, timeout_s: float) -> bool:
+        """Wait until the list grows past the rows already known."""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            if await self._survey_count() > minimum:
+                return True
+            await self.page.wait_for_timeout(400)
+        return False
+
+    async def _at_bottom(self) -> bool:
+        """True when the page cannot scroll any further."""
+        try:
+            return bool(
+                await self.page.evaluate(
+                    "() => { const el = document.scrollingElement || document.body;"
+                    " return el.scrollHeight - el.scrollTop - window.innerHeight < 200; }"
+                )
+            )
+        except Exception:
+            return True
+
     async def list_surveys(self, scrolls: int = 4) -> list[PanelSurvey]:
         """Read the rendered survey list, scrolling to load more entries."""
+        count = await self._survey_count()
+        if count == 0:
+            await self._wait_for_rows(0, timeout_s=15.0)
+            count = await self._survey_count()
         for _ in range(scrolls):
-            await self.page.wait_for_timeout(1200)
+            if count == 0 or await self._at_bottom():
+                break
             await self.page.evaluate(
                 "() => window.scrollTo(0, document.body.scrollHeight)"
             )
-        await self.page.wait_for_timeout(1500)
+            grew = await self._wait_for_rows(count, timeout_s=2.0)
+            count = await self._survey_count()
+            if not grew:
+                break
+        await self.page.wait_for_timeout(400)
         try:
             rows = await self.page.evaluate(EXTRACT_SCRIPT)
         except Exception:

@@ -107,3 +107,43 @@ async def test_snapshot_tags_controls_with_stable_ids(site, tmp_path: Path) -> N
         await browser.close()
 
     assert "data-ys-id" in snapshot.main.html
+
+
+@pytest.mark.anyio
+async def test_snapshot_reuses_the_html_of_an_unchanged_page(site, tmp_path: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    observer = Observer(fails_dir=tmp_path / "fails")
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        await page.goto(site.url("survey_es.html"))
+        first = await observer.snapshot(page)
+        second = await observer.snapshot(page)
+        await browser.close()
+
+    assert second.main.html is first.main.html
+
+
+@pytest.mark.anyio
+async def test_snapshot_reflects_a_change_in_the_page(site, tmp_path: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    observer = Observer(fails_dir=tmp_path / "fails")
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=True)
+        page = await browser.new_page()
+        await page.goto(site.url("survey_es.html"))
+        await observer.snapshot(page)
+        await page.evaluate(
+            """() => {
+              const mark = document.createElement('p');
+              mark.id = 'ys-marca';
+              mark.textContent = 'cambio';
+              document.body.appendChild(mark);
+            }"""
+        )
+        snapshot = await observer.snapshot(page)
+        await browser.close()
+
+    assert "ys-marca" in snapshot.main.html

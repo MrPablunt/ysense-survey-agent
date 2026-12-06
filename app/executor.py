@@ -21,6 +21,76 @@ SUBMIT_LABELS = (
     "Save",
 )
 
+SUBMIT_FIND_SCRIPT = """
+(config) => {
+  const norm = (value) => (value || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  const labels = (config.labels || []).map(norm).filter(Boolean);
+  const usable = (el) => {
+    if (!el || el.disabled) return false;
+    if ((el.getAttribute('aria-disabled') || '').toLowerCase() === 'true') return false;
+    if ((el.getAttribute('type') || '').toLowerCase() === 'hidden') return false;
+    if (el.getClientRects().length === 0) return false;
+    const style = window.getComputedStyle(el);
+    if (style.visibility === 'hidden' || style.display === 'none') return false;
+    return true;
+  };
+  const score = (el) => {
+    const text = norm(
+      el.innerText || el.value || el.getAttribute('aria-label') ||
+      el.getAttribute('title') || ''
+    );
+    for (const label of labels) {
+      if (text === label) return 0;
+      if (text.startsWith(label) || text.includes(label)) return 1;
+    }
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    if (el.tagName === 'BUTTON' && type === 'submit') return 2;
+    if (el.tagName === 'BUTTON' && type === '' && el.form) return 2;
+    if (el.tagName === 'INPUT' && type === 'submit') return 3;
+    return -1;
+  };
+  const pool = [];
+  if (config.selector) {
+    for (const el of document.querySelectorAll(config.selector)) pool.push({el: el, forced: true});
+  }
+  for (const el of document.querySelectorAll(
+    'button, input[type=submit], input[type=button], [role=button]'
+  )) pool.push({el: el, forced: false});
+  const scored = [];
+  for (const item of pool) {
+    if (!usable(item.el)) continue;
+    const value = item.forced ? 0 : score(item.el);
+    if (value < 0) continue;
+    scored.push({el: item.el, score: value});
+  }
+  scored.sort((a, b) => a.score - b.score);
+  const chosen = scored.slice(0, 5);
+  const out = [];
+  chosen.forEach((item, position) => {
+    const mark = String(position + 1);
+    item.el.setAttribute('data-ys-submit', mark);
+    out.push({
+      mark: mark,
+      tag: item.el.tagName,
+      score: item.score,
+      text: (item.el.innerText || item.el.value || '')
+        .replace(/\\s+/g, ' ').trim().slice(0, 60)
+    });
+  });
+  return out;
+}
+"""
+
+SIGNATURE_SCRIPT = """
+() => {
+  const markup = Array.from(document.querySelectorAll('input,select,textarea,button'))
+    .map(n => (n.id || '') + '|' + (n.name || '') + '|' + (n.type || ''))
+    .sort().join(',');
+  const text = (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim();
+  return markup + '||' + text.slice(0, 150);
+}
+"""
+
 
 class Executor:
     """Performs answer actions on the page with gaussian pacing."""
@@ -205,10 +275,12 @@ class Executor:
         except Exception:
             pass
         typed = True
-        for char in text:
-            await self.pace_type()
+        chunk_size = max(1, self.pacing.typing_chunk)
+        for start in range(0, len(text), chunk_size):
+            chunk = text[start:start + chunk_size]
+            delay = self._delay(self.pacing.typing_mu, self.pacing.typing_sigma)
             try:
-                await locator.press_sequentially(char, delay=0)
+                await locator.press_sequentially(chunk, delay=delay * 1000)
             except Exception:
                 typed = False
                 break
@@ -364,20 +436,10 @@ class Executor:
         parts: list[str] = []
         for frame in page.frames:
             try:
-                markup = await frame.evaluate(
-                    "() => Array.from(document.querySelectorAll('input,select,textarea,button'))"
-                    ".map(n => (n.id || '') + '|' + (n.name || '') + '|' + (n.type || ''))"
-                    ".sort().join(',')"
-                )
+                markup = await frame.evaluate(SIGNATURE_SCRIPT)
             except Exception:
                 markup = ""
-            try:
-                text = await frame.evaluate(
-                    "() => (document.body ? document.body.innerText : '').slice(0, 150)"
-                )
-            except Exception:
-                text = ""
-            parts.append(f"{markup}||{' '.join((text or '').split())[:150]}")
+            parts.append(str(markup or ""))
         return f"{page.url}|" + "|".join(parts)
 
     async def submit(self, page: Any, selector: str | None = None) -> bool:
@@ -385,37 +447,32 @@ class Executor:
         await self.pace_submit()
         frames = [page.main_frame] + [f for f in page.frames if f != page.main_frame]
         for frame in frames:
-            candidates: list[str] = []
-            if selector:
-                candidates.append(selector)
-            for label in SUBMIT_LABELS:
-                candidates.append(f"button:has-text('{label}')")
-                candidates.append(f"[role=button]:has-text('{label}')")
-            candidates.extend(["button[type=submit]", "input[type=submit]"])
+            try:
+                candidates = await frame.evaluate(
+                    SUBMIT_FIND_SCRIPT,
+                    {"labels": list(SUBMIT_LABELS), "selector": selector or ""},
+                )
+            except Exception:
+                candidates = []
+            if not candidates:
+                continue
+            before = await self._signature(page)
+            pages_before = len(getattr(page.context, "pages", []) or [])
             for candidate in candidates:
+                mark = str(candidate.get("mark") or "")
+                locator = frame.locator(f"[data-ys-submit='{mark}']").first
                 try:
-                    locator = frame.locator(candidate).first
-                    if await locator.count() == 0:
-                        continue
-                    if not await locator.is_visible():
-                        continue
-                    if not await locator.is_enabled():
-                        continue
-                except Exception:
-                    continue
-                before = await self._signature(page)
-                pages_before = len(getattr(page.context, "pages", []) or [])
-                try:
-                    await locator.click(timeout=2500)
+                    await locator.click(timeout=4000)
                 except Exception as exc:
-                    self.submit_errors.append(f"{candidate}: {type(exc).__name__}")
-                    continue
+                    self.submit_errors.append(f"{candidate.get('tag')}: {type(exc).__name__}")
                 await page.wait_for_timeout(900)
                 after = await self._signature(page)
                 pages_after = len(getattr(page.context, "pages", []) or [])
                 if after != before or pages_after != pages_before:
-                    self.actions.append(f"submit:{candidate}")
+                    self.actions.append(
+                        f"submit:{candidate.get('tag')}:{candidate.get('text')}"
+                    )
                     self.submit_errors.clear()
                     return True
-                self.submit_errors.append(f"{candidate}: la página no avanzó")
+                self.submit_errors.append(f"{candidate.get('tag')}: la página no avanzó")
         return False
